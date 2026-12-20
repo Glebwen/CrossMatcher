@@ -37,6 +37,12 @@ from .models import normalized_expression
 
 from decimal import InvalidOperation
 
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView
+
+from .views import ParseView, MatchView
+
 def user_data(user):
     if not user.is_authenticated:
         return None
@@ -1759,3 +1765,233 @@ def missing_articles_view(request, pk=None):
         )
 
         return JsonResponse({"success": True})
+
+class ExpertTestMixin:
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    journal_action = "test"
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = APIView.finalize_response(
+            self,
+            request,
+            response,
+            *args,
+            **kwargs,
+        )
+
+        if request.user.is_authenticated:
+            changes = {
+                "status_code": response.status_code,
+            }
+
+            if response.status_code < 400:
+                article = request.data.get("article")
+
+                if isinstance(article, str):
+                    changes["article"] = article
+
+            write_journal(
+                request,
+                self.journal_action,
+                "cross_selection",
+                None,
+                changes,
+            )
+
+        return response
+
+
+class ExpertParseView(ExpertTestMixin, ParseView):
+    journal_action = "test_parse"
+
+
+class ExpertMatchView(ExpertTestMixin, MatchView):
+    journal_action = "test_match"
+
+
+@require_GET
+@never_cache
+def test_options_view(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            "error": "Требуется авторизация"
+        }, status=401)
+
+    return JsonResponse(
+        bearing_select_options()
+    )
+
+ACTION_LABELS = {
+    "login": "Вход",
+    "logout": "Выход",
+    "create": "Добавление",
+    "update": "Редактирование",
+    "delete": "Удаление",
+    "test_parse": "Проверка распознавания",
+    "test_match": "Проверка подбора",
+    "api_request": "API-запрос",
+    "api_call": "API-запрос",
+}
+
+
+OBJECT_LABELS = {
+    "expert": "Учётная запись",
+    "bearing": "Подшипник",
+    "standard_dimension": "Типоразмер",
+    "designation_code": "Правило парсинга",
+    "missing_article": "Отсутствующий артикул",
+    "cross_selection": "Кросс-подбор",
+
+    "manufacturers": "Производитель",
+    "bearing-types": "Тип подшипника",
+    "precision-classes": "Класс точности",
+    "seal-types": "Тип уплотнения",
+    "cage-types": "Тип сепаратора",
+    "arrangements": "Схема установки",
+    "preload-classes": "Класс преднатяга",
+    "rolling-element-materials": "Материал тел качения",
+
+    "api": "API",
+}
+
+
+def journal_data(instance):
+    if instance.expert_id:
+        actor = (
+            instance.expert.full_name
+            or instance.expert.login
+        )
+
+        source = "expert"
+
+    elif instance.api_key_id:
+        actor = instance.api_key.owner
+        source = "api"
+
+    else:
+        actor = "Система"
+        source = "system"
+
+    return {
+        "id": instance.pk,
+        "actor": actor,
+        "source": source,
+
+        "action": instance.action,
+
+        "action_label": ACTION_LABELS.get(
+            instance.action,
+            instance.action,
+        ),
+
+        "object_type": instance.object_type,
+
+        "object_label": OBJECT_LABELS.get(
+            instance.object_type,
+            instance.object_type,
+        ),
+
+        "object_id": instance.object_id,
+        "changes": instance.changes,
+        "ip_address": instance.ip_address,
+
+        "created_at": instance.created_at.isoformat(),
+    }
+
+
+@require_GET
+@never_cache
+def journal_view(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            "error": "Требуется авторизация"
+        }, status=401)
+
+    queryset = JournalEntry.objects.select_related(
+        "expert",
+        "api_key",
+    ).order_by(
+        "-created_at",
+        "-pk",
+    )
+
+    search = request.GET.get("search", "").strip()[:150]
+    action = request.GET.get("action", "")
+    source = request.GET.get("source", "")
+
+    if search:
+        condition = (
+            Q(expert__login__icontains=search)
+            | Q(expert__full_name__icontains=search)
+            | Q(api_key__owner__icontains=search)
+            | Q(action__icontains=search)
+            | Q(object_type__icontains=search)
+        )
+
+        if (
+            search.isascii()
+            and search.isdigit()
+            and len(search) <= 9
+        ):
+            condition |= Q(object_id=int(search))
+
+        queryset = queryset.filter(condition)
+
+    if action:
+        queryset = queryset.filter(action=action)
+
+    if source == "expert":
+        queryset = queryset.filter(
+            expert__isnull=False
+        )
+
+    elif source == "api":
+        queryset = queryset.filter(
+            expert__isnull=True,
+            api_key__isnull=False,
+        )
+
+    elif source == "system":
+        queryset = queryset.filter(
+            expert__isnull=True,
+            api_key__isnull=True,
+        )
+
+    elif source:
+        return JsonResponse({
+            "error": "Некорректный источник действия"
+        }, status=400)
+
+    paginator = Paginator(queryset, 50)
+
+    page = paginator.get_page(
+        request.GET.get("page", 1)
+    )
+
+    actions = JournalEntry.objects.order_by(
+        "action"
+    ).values_list(
+        "action",
+        flat=True,
+    ).distinct()
+
+    return JsonResponse({
+        "items": [
+            journal_data(instance)
+            for instance in page.object_list
+        ],
+
+        "total": paginator.count,
+        "page": page.number,
+        "pages": paginator.num_pages,
+
+        "actions": [
+            {
+                "value": value,
+                "label": ACTION_LABELS.get(value, value),
+            }
+            for value in actions
+        ],
+    })

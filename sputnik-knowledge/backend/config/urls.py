@@ -24,4 +24,8 @@ urlpatterns = [
     path("api/expert/rules/<int:pk>/", expert_api.rules_view),
     path("api/expert/missing-articles/", expert_api.missing_articles_view),
     path("api/expert/missing-articles/<int:pk>/", expert_api.missing_articles_view),
+    path("api/expert/test/options/", expert_api.test_options_view),
+    path("api/expert/test/parse/", expert_api.ExpertParseView.as_view()),
+    path("api/expert/test/match/", expert_api.ExpertMatchView.as_view()),
+    path("api/expert/journal/", expert_api.journal_view),
 ]

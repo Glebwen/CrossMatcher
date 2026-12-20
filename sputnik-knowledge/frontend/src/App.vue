@@ -6,6 +6,8 @@ import Dimensions from './Dimensions.vue'
 import Bearings from './Bearings.vue'
 import Rules from './Rules.vue'
 import MissingArticles from './MissingArticles.vue'
+import MatchTest from './MatchTest.vue'
+import Journal from './Journal.vue'
 
 
 const user = ref(null)
@@ -27,8 +29,8 @@ const sections = [
     { title: 'Правила парсинга', ready: true },
     { title: 'Справочники', ready: true },
     { title: 'Отсутствующие артикулы', ready: true },
-    { title: 'Проверка подбора', ready: false },
-    { title: 'Журнал действий', ready: false }
+    { title: 'Проверка подбора', ready: true },
+    { title: 'Журнал действий', ready: true }
 ]
 
 const cards = computed(() => [
@@ -309,6 +311,13 @@ onMounted(checkSession)
                 <MissingArticles
                     v-else-if="currentSection === 'Отсутствующие артикулы'"
                     @create-bearing="openBearingFromMissing"
+                />
+                <MatchTest
+                    v-else-if="currentSection === 'Проверка подбора'"
+                />
+
+                <Journal
+                    v-else-if="currentSection === 'Журнал действий'"
                 />
 
             </main>
