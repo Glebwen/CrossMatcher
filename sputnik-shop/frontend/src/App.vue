@@ -1,6 +1,12 @@
 <script setup>
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { onMounted } from 'vue'
+import { cartCount, customer, loadSession } from './store.js'
+
+onMounted(() => {
+    loadSession().catch(console.error)
+})
 
 const router = useRouter()
 
@@ -53,6 +59,14 @@ function searchProducts() {
 
                 <RouterLink to="/selection">
                     Подбор аналогов
+                </RouterLink>
+
+                <RouterLink :to="{ name: 'account' }">
+                    {{ customer ? 'Личный кабинет' : 'Войти' }}
+                </RouterLink>
+
+                <RouterLink :to="{ name: 'cart' }">
+                    Корзина ({{ cartCount }})
                 </RouterLink>
 
             </nav>

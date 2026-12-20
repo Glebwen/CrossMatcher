@@ -12,6 +12,16 @@ function getCookie(name) {
 export async function api(path, options = {}) {
     const method = (options.method || 'GET').toUpperCase()
 
+    if (
+        !['GET', 'HEAD', 'OPTIONS'].includes(method)
+        && !getCookie('sputnik_shop_csrftoken')
+    ) {
+        await fetch('/api/v1/account/session/', {
+            credentials: 'same-origin',
+            cache: 'no-store'
+        })
+    }
+
     const headers = {
         'Content-Type': 'application/json',
         ...options.headers

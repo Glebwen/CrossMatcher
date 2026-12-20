@@ -5,6 +5,8 @@ import {
     matchLabel
 } from './api'
 
+import { addToCart, cartQuantity } from './store.js'
+
 defineProps({
     product: {
         type: Object,
@@ -94,6 +96,14 @@ defineProps({
                 >
                     Подробнее
                 </RouterLink>
+                <button
+                    class="button button-primary"
+                    @click.stop="addToCart(product.id)"
+                >
+                    {{ cartQuantity(product.id)
+                        ? `В корзине: ${cartQuantity(product.id)}`
+                        : 'В корзину' }}
+                </button>
 
             </div>
 

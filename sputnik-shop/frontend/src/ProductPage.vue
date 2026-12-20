@@ -8,6 +8,8 @@ import {
     formatNumber
 } from './api'
 
+import { addToCart, cartQuantity } from './store.js'
+
 import ProductCard from './ProductCard.vue'
 
 
@@ -215,6 +217,14 @@ watch(
                             ? 'Поиск аналогов...'
                             : 'Подобрать аналоги'
                     }}
+                </button>
+                <button
+                    class="button button-primary"
+                    @click="addToCart(product.id)"
+                >
+                    {{ cartQuantity(product.id)
+                        ? `В корзине: ${cartQuantity(product.id)}`
+                        : 'В корзину' }}
                 </button>
 
             </div>

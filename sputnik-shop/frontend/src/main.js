@@ -5,8 +5,11 @@ import App from './App.vue'
 import Catalog from './Catalog.vue'
 import ProductPage from './ProductPage.vue'
 import Selection from './Selection.vue'
+import Cart from './Cart.vue'
+import Account from './Account.vue'
 
 import './style.css'
+
 
 
 const router = createRouter({
@@ -31,7 +34,17 @@ const router = createRouter({
             path: '/selection',
             name: 'selection',
             component: Selection
-        }
+        },
+        { 
+            path: '/cart',
+            name: 'cart',
+            component: Cart
+        },
+        {
+            path: '/account',
+            name: 'account',
+            component: Account
+        },
     ],
 
     scrollBehavior() {
