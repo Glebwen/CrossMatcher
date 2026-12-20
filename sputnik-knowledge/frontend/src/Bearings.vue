@@ -2,6 +2,13 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { api } from './api'
 
+const props = defineProps({
+    preset: {
+        type: Object,
+        default: null
+    }
+})
+
 const items = ref([])
 const options = ref({})
 
@@ -361,7 +368,16 @@ async function deleteItem(item) {
     }
 }
 
-onMounted(() => loadItems(1))
+onMounted(async () => {
+    await loadItems(1)
+
+    if (props.preset && !error.value) {
+        createItem()
+
+        draft.value.designation = props.preset.designation || ''
+        draft.value.manufacturer = props.preset.manufacturer || ''
+    }
+})
 onBeforeUnmount(clearDimensionSearch)
 
 </script>

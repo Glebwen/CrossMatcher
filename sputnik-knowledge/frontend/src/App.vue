@@ -5,6 +5,7 @@ import References from './References.vue'
 import Dimensions from './Dimensions.vue'
 import Bearings from './Bearings.vue'
 import Rules from './Rules.vue'
+import MissingArticles from './MissingArticles.vue'
 
 
 const user = ref(null)
@@ -17,6 +18,7 @@ const password = ref('')
 
 const statistics = ref(null)
 const currentSection = ref('Главная')
+const bearingPreset = ref(null)
 
 const sections = [
     { title: 'Главная', ready: true },
@@ -24,7 +26,7 @@ const sections = [
     { title: 'Типоразмеры', ready: true },
     { title: 'Правила парсинга', ready: true },
     { title: 'Справочники', ready: true },
-    { title: 'Отсутствующие артикулы', ready: false },
+    { title: 'Отсутствующие артикулы', ready: true },
     { title: 'Проверка подбора', ready: false },
     { title: 'Журнал действий', ready: false }
 ]
@@ -118,6 +120,7 @@ async function signOut() {
         currentSection.value = 'Главная'
         login.value = ''
         password.value = ''
+        bearingPreset.value = null
 
     } catch (e) {
         error.value = e.message
@@ -129,6 +132,7 @@ async function openSection(section) {
         return
     }
 
+    bearingPreset.value = null
     currentSection.value = section.title
     error.value = ''
 
@@ -139,6 +143,14 @@ async function openSection(section) {
             error.value = e.message
         }
     }
+}
+
+function openBearingFromMissing(data) {
+    bearingPreset.value = data
+
+    currentSection.value = 'Подшипники'
+
+    error.value = ''
 }
 
 onMounted(checkSession)
@@ -289,9 +301,14 @@ onMounted(checkSession)
                 />
                 <Bearings
                     v-else-if="currentSection === 'Подшипники'"
+                    :preset="bearingPreset"
                 />
                 <Rules
                     v-else-if="currentSection === 'Правила парсинга'"
+                />
+                <MissingArticles
+                    v-else-if="currentSection === 'Отсутствующие артикулы'"
+                    @create-bearing="openBearingFromMissing"
                 />
 
             </main>

@@ -20,4 +20,8 @@ urlpatterns = [
     path("api/expert/dimensions/<int:pk>/", expert_api.dimensions_view),
     path("api/expert/bearings/", expert_api.bearings_view),
     path("api/expert/bearings/<int:pk>/", expert_api.bearings_view),
+    path("api/expert/rules/", expert_api.rules_view),
+    path("api/expert/rules/<int:pk>/", expert_api.rules_view),
+    path("api/expert/missing-articles/", expert_api.missing_articles_view),
+    path("api/expert/missing-articles/<int:pk>/", expert_api.missing_articles_view),
 ]

@@ -870,3 +870,37 @@ p {
 .rule-checkbox:disabled {
     cursor: default;
 }
+
+/* Статусы распознавания */
+
+.status-label {
+    display: inline-block;
+
+    padding: 5px 10px;
+
+    border-radius: 6px;
+
+    font-size: 12px;
+    font-weight: 600;
+
+    white-space: nowrap;
+}
+
+.status-parsed {
+    color: #217a45;
+    background: #e7f6ec;
+}
+
+.status-partial {
+    color: #946200;
+    background: #fff3d6;
+}
+
+.status-unrecognized {
+    color: #b42318;
+    background: #ffeded;
+}
+
+.hits-column {
+    font-weight: 600;
+}

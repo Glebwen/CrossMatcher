@@ -1615,3 +1615,147 @@ def rules_view(request, pk=None):
         return JsonResponse({
             "error": "Нарушено ограничение целостности данных"
         }, status=409)
+
+RECOGNITION_LABELS = {
+    "parsed": "Распознан",
+    "partial": "Частично распознан",
+    "unrecognized": "Не распознан",
+}
+
+
+def missing_article_data(instance):
+    return {
+        "id": instance.pk,
+        "article": instance.article,
+
+        "manufacturer": instance.manufacturer_id,
+
+        "manufacturer_code": (
+            instance.manufacturer.code
+            if instance.manufacturer_id
+            else None
+        ),
+
+        "recognition_status": instance.recognition_status,
+
+        "recognition_label": RECOGNITION_LABELS.get(
+            instance.recognition_status,
+            instance.recognition_status,
+        ),
+
+        "hits": instance.hits,
+
+        "first_seen": (
+            instance.first_seen.isoformat()
+            if instance.first_seen
+            else None
+        ),
+
+        "last_seen": (
+            instance.last_seen.isoformat()
+            if instance.last_seen
+            else None
+        ),
+    }
+
+
+@require_http_methods(["GET", "DELETE"])
+@csrf_protect
+@never_cache
+def missing_articles_view(request, pk=None):
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            "error": "Требуется авторизация"
+        }, status=401)
+
+    # Получение обращений
+
+    if request.method == "GET":
+        queryset = MissingArticle.objects.select_related(
+            "manufacturer"
+        ).order_by(
+            "-hits",
+            "-last_seen",
+            "pk",
+        )
+
+        if pk is not None:
+            instance = queryset.filter(pk=pk).first()
+
+            if instance is None:
+                return JsonResponse({
+                    "error": "Обращение не найдено"
+                }, status=404)
+
+            return JsonResponse(
+                missing_article_data(instance)
+            )
+
+        search = request.GET.get("search", "").strip()[:150]
+        status = request.GET.get("status", "")
+
+        if search:
+            normalized = "".join(search.upper().split())
+
+            queryset = queryset.filter(
+                Q(article__icontains=normalized)
+                | Q(manufacturer__code__icontains=search)
+            )
+
+        if status:
+            if status not in RECOGNITION_LABELS:
+                return JsonResponse({
+                    "error": "Некорректный статус распознавания"
+                }, status=400)
+
+            queryset = queryset.filter(
+                recognition_status=status
+            )
+
+        paginator = Paginator(queryset, 50)
+
+        page = paginator.get_page(
+            request.GET.get("page", 1)
+        )
+
+        return JsonResponse({
+            "items": [
+                missing_article_data(instance)
+                for instance in page.object_list
+            ],
+
+            "total": paginator.count,
+            "page": page.number,
+            "pages": paginator.num_pages,
+        })
+
+    # Удаление обработанного обращения
+
+    if pk is None:
+        return JsonResponse({
+            "error": "Не указан идентификатор обращения"
+        }, status=405)
+
+    with transaction.atomic():
+        instance = MissingArticle.objects.select_for_update().filter(
+            pk=pk
+        ).first()
+
+        if instance is None:
+            return JsonResponse({
+                "error": "Обращение не найдено"
+            }, status=404)
+
+        old_data = missing_article_data(instance)
+
+        instance.delete()
+
+        write_journal(
+            request,
+            "delete",
+            "missing_article",
+            pk,
+            {"before": old_data},
+        )
+
+        return JsonResponse({"success": True})
