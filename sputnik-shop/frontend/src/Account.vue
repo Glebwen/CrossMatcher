@@ -5,7 +5,9 @@ import { api, formatPrice, productRoute } from './api.js'
 import {
     customer,
     loadSession,
-    signOut
+    signOut,
+    addToCart,
+    cartQuantity
 } from './store.js'
 
 const mode = ref('login')
@@ -15,6 +17,8 @@ const error = ref('')
 const message = ref('')
 const loading = ref(true)
 const submitting = ref(false)
+const reordering = ref(null)
+const repeatReport = ref(null)
 
 const authForm = reactive({
     email: '',
@@ -101,6 +105,83 @@ async function exit() {
 
     } catch (e) {
         error.value = e.message
+    }
+}
+
+async function repeatOrder(order) {
+
+    reordering.value = order.id
+    repeatReport.value = null
+
+    const report = {
+        orderId: order.id,
+        added: 0,
+        messages: [],
+        error: ''
+    }
+
+    try {
+
+        const data = await api(
+            `/account/orders/${order.id}/repeat/`
+        )
+
+        for (const item of data.items) {
+
+            const name = `${item.manufacturer} ${item.article}`
+
+            const existing = cartQuantity(item.product_id)
+
+            const quantity = Math.max(
+                0,
+                Math.min(
+                    item.quantity,
+                    item.stock - existing,
+                    10000 - existing
+                )
+            )
+
+            if (quantity > 0) {
+                addToCart(item.product_id, quantity)
+            }
+
+            const added = cartQuantity(item.product_id) - existing
+
+            report.added += added
+
+            if (added < item.requested_quantity) {
+
+                report.messages.push(
+                    `${name}: запрошено ${item.requested_quantity} шт., ` +
+                    `добавлено ${added} шт. с учётом наличия и содержимого корзины.`
+                )
+            }
+
+            if (item.price_changed) {
+
+                report.messages.push(
+                    `${name}: цена изменилась с ` +
+                    `${formatPrice(item.old_price)} на ` +
+                    `${formatPrice(item.price)}.`
+                )
+            }
+        }
+
+        for (const item of data.unavailable) {
+
+            report.messages.push(
+                `${item.manufacturer} ${item.article}: ${item.reason}.`
+            )
+        }
+
+    } catch (e) {
+
+        report.error = e.message || 'Не удалось повторить заявку'
+
+    } finally {
+
+        repeatReport.value = report
+        reordering.value = null
     }
 }
 
@@ -319,6 +400,53 @@ onMounted(async () => {
                             </tbody>
 
                         </table>
+
+                        <div class="repeat-order">
+
+                            <button type="button" class="button button-primary" :disabled="reordering !== null"
+                                @click="repeatOrder(order)">
+                                {{ reordering === order.id
+                                    ? 'Проверка товаров...'
+                                    : 'Повторить заявку' }}
+                            </button>
+
+                            <div v-if="repeatReport?.orderId === order.id" class="repeat-report">
+
+                                <p v-if="repeatReport.error" class="repeat-warning">
+                                    {{ repeatReport.error }}
+                                </p>
+
+                                <template v-else>
+
+                                    <strong v-if="repeatReport.added > 0">
+                                        Добавлено в корзину: {{ repeatReport.added }} шт.
+                                    </strong>
+
+                                    <strong v-else>
+                                        Новые товары не добавлены
+                                    </strong>
+
+                                    <ul v-if="repeatReport.messages.length">
+                                        <li v-for="(message, index) in repeatReport.messages" :key="index">
+                                            {{ message }}
+                                        </li>
+                                    </ul>
+
+                                    <p class="muted">
+                                        Цены и остатки проверены по данным каталога.
+                                        Окончательное подтверждение производится при обработке заявки.
+                                    </p>
+
+                                    <RouterLink to="/cart" class="button button-secondary"
+                                        v-if="repeatReport.added > 0">
+                                        Перейти в корзину
+                                    </RouterLink>
+
+                                </template>
+
+                            </div>
+
+                        </div>
 
                     </details>
 

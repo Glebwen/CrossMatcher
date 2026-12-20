@@ -1124,3 +1124,31 @@ select:focus {
     overflow-wrap: anywhere;
 }
 
+.repeat-order {
+    margin-top: 20px;
+}
+
+.repeat-report {
+    margin-top: 16px;
+    padding: 16px;
+    background: #f3f6f9;
+    border: 1px solid #dce3e9;
+    border-radius: 8px;
+}
+
+.repeat-report ul {
+    padding-left: 22px;
+    line-height: 1.6;
+}
+
+.repeat-report li {
+    margin-bottom: 6px;
+}
+
+.repeat-report p {
+    margin: 12px 0;
+}
+
+.repeat-warning {
+    color: #b45309;
+}

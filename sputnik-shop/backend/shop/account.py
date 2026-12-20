@@ -454,3 +454,78 @@ def orders_view(request):
             for order in orders
         ]
     })
+
+@require_GET
+def repeat_order_view(request, pk):
+
+    if not request.user.is_authenticated:
+        return error("Необходимо авторизоваться", 401)
+
+    order = Order.objects.filter(
+        pk=pk,
+        customer=request.user,
+    ).first()
+
+    if order is None:
+        return error("Заявка не найдена", 404)
+
+    order_items = OrderItem.objects.filter(
+        order=order
+    ).select_related(
+        "product",
+        "product__manufacturer",
+    )
+
+    items = []
+    unavailable = []
+
+    for item in order_items:
+
+        product = item.product
+
+        if not product.is_active or product.stock <= 0:
+
+            unavailable.append({
+                "product_id": product.pk,
+                "article": product.article,
+                "manufacturer": product.manufacturer.code,
+                "quantity": item.quantity,
+                "reason": "Товар недоступен",
+            })
+
+            continue
+
+        quantity = min(
+            item.quantity,
+            product.stock,
+        )
+
+        items.append({
+            "product_id": product.pk,
+            "article": product.article,
+            "manufacturer": product.manufacturer.code,
+
+            "requested_quantity": item.quantity,
+            "quantity": quantity,
+            "stock": product.stock,
+
+            "old_price": (
+                str(item.price)
+                if item.price is not None
+                else None
+            ),
+
+            "price": (
+                str(product.price)
+                if product.price is not None
+                else None
+            ),
+
+            "price_changed": item.price != product.price,
+        })
+
+    return JsonResponse({
+        "order_number": order.number,
+        "items": items,
+        "unavailable": unavailable,
+    })
