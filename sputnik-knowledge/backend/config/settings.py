@@ -137,3 +137,11 @@ STATIC_URL = 'static/'
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 
 AUTH_USER_MODEL = "knowledge.ExpertUser"
+
+CSRF_TRUSTED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+]
+
+SESSION_COOKIE_NAME = "sputnik_knowledge_sessionid"
+CSRF_COOKIE_NAME = "sputnik_knowledge_csrftoken"
