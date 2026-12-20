@@ -1,110 +1,202 @@
 <script setup>
-import { ref, reactive, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-
-import { api } from './api'
+import { api } from './api.js'
 import ProductCard from './ProductCard.vue'
-
 
 const route = useRoute()
 const router = useRouter()
 
-const items = ref([])
-const manufacturers = ref([])
-const types = ref([])
-
-const total = ref(0)
-const page = ref(1)
-const pages = ref(1)
-
-const busy = ref(false)
-const error = ref('')
-
-let requestId = 0
-
-
-const filters = reactive({
+const initialFilters = {
     search: '',
-    manufacturer: '',
-    type: '',
+
+    manufacturer: [],
+    type: [],
 
     d: '',
     D: '',
     B: '',
     H: '',
 
+    precision_class: [],
+    seal: [],
+    cage: [],
+    arrangement: [],
+    preload: [],
+    rolling_element: [],
+    contact_angle_deg: [],
+
+    min_Cr_kN: '',
+    min_C0r_kN: '',
+    min_Ca_kN: '',
+    min_C0a_kN: '',
+
+    min_speed_grease_rpm: '',
+    min_speed_oil_rpm: '',
+    min_speed_oil_air_rpm: '',
+
+    max_mass_kg: '',
+    min_price: '',
+    max_price: '',
+
     in_stock: false,
     sort: 'article'
-})
+}
 
+const filters = reactive({ ...initialFilters })
 
-function readFilters() {
-    for (const key of Object.keys(filters)) {
+const products = ref([])
+const manufacturers = ref([])
+const types = ref([])
+const filterOptions = ref({})
 
-        if (key === 'in_stock') {
-            filters[key] = route.query[key] === '1'
-        } else {
-            filters[key] = route.query[key]
-                || (key === 'sort' ? 'article' : '')
-        }
+const total = ref(0)
+const page = ref(1)
+const pages = ref(1)
+
+const loading = ref(false)
+const error = ref('')
+
+const dimensions = [
+    ['d', 'Внутренний диаметр'],
+    ['D', 'Наружный диаметр'],
+    ['B', 'Ширина'],
+    ['H', 'Высота']
+]
+
+const characteristics = [
+    ['precision_class', 'Класс точности'],
+    ['seal', 'Тип уплотнения'],
+    ['cage', 'Тип сепаратора'],
+    ['arrangement', 'Схема установки'],
+    ['preload', 'Преднатяг'],
+    ['rolling_element', 'Материал тел качения'],
+    ['contact_angle_deg', 'Угол контакта, °']
+]
+
+const loads = [
+    ['min_Cr_kN', 'Динамическая радиальная Cr'],
+    ['min_C0r_kN', 'Статическая радиальная C0r'],
+    ['min_Ca_kN', 'Динамическая осевая Ca'],
+    ['min_C0a_kN', 'Статическая осевая C0a']
+]
+
+const speeds = [
+    ['min_speed_grease_rpm', 'Пластичная смазка'],
+    ['min_speed_oil_rpm', 'Масло'],
+    ['min_speed_oil_air_rpm', 'Масло-воздух']
+]
+
+const translations = {
+    rolling_element: {
+        steel: 'Сталь',
+        ceramic: 'Керамика'
+    },
+    seal: {
+        OPEN: 'Открытый',
+        '2RS': '2RS — резиновое с двух сторон',
+        '2Z': '2Z — металлическое с двух сторон',
+        RS: 'RS — резиновое с одной стороны',
+        Z: 'Z — металлическое с одной стороны'
+    },
+    cage: {
+        STEEL: 'Стальной',
+        BRASS: 'Латунный',
+        PHENOLIC: 'Текстолитовый',
+        PA: 'Полиамидный',
+        PEEK: 'PEEK',
+        PPS: 'PPS'
     }
 }
 
+function optionLabel(field, value) {
+    return translations[field]?.[value] || value
+}
+
+let requestNumber = 0
 
 async function loadProducts() {
-    const currentRequest = ++requestId
+    const currentRequest = ++requestNumber
 
-    busy.value = true
+    loading.value = true
     error.value = ''
 
-    readFilters()
+    for (const key of Object.keys(initialFilters)) {
+        const value = route.query[key]
+
+        if (Array.isArray(initialFilters[key])) {
+            filters[key] = value == null
+                ? []
+                : Array.isArray(value)
+                    ? value.map(String)
+                    : [String(value)]
+
+        } else if (key === 'in_stock') {
+            filters[key] = value === '1'
+
+        } else {
+            filters[key] = String(
+                value ?? initialFilters[key]
+            )
+        }
+    }
 
     const params = new URLSearchParams()
 
     for (const [key, value] of Object.entries(route.query)) {
-        if (typeof value === 'string') {
-            params.set(key, value)
+        if (Array.isArray(value)) {
+            for (const item of value) {
+                if (item != null && item !== '') {
+                    params.append(key, String(item))
+                }
+            }
+
+        } else if (value != null && value !== '') {
+            params.set(key, String(value))
         }
     }
 
     try {
-        const data = await api(`products/?${params}`)
+        const data = await api(`products/?${params.toString()}`)
 
-        if (currentRequest !== requestId) {
-            return
-        }
+        if (currentRequest !== requestNumber) return
 
-        items.value = data.items
+        products.value = data.items
         manufacturers.value = data.manufacturers
         types.value = data.types
+        filterOptions.value = data.filters || {}
 
         total.value = data.total
         page.value = data.page
         pages.value = data.pages
 
     } catch (e) {
-        if (currentRequest === requestId) {
+        if (currentRequest === requestNumber) {
             error.value = e.message
         }
+
     } finally {
-        if (currentRequest === requestId) {
-            busy.value = false
+        if (currentRequest === requestNumber) {
+            loading.value = false
         }
     }
 }
 
-
-function applyFilters(targetPage = 1) {
-    const query = {
-        page: String(targetPage)
-    }
+function applyFilters() {
+    const query = {}
 
     for (const [key, value] of Object.entries(filters)) {
 
-        if (key === 'in_stock') {
+        if (Array.isArray(value)) {
+            if (value.length) {
+                query[key] = value.map(String)
+            }
+
+        } else if (key === 'in_stock') {
             if (value) {
                 query[key] = '1'
             }
+
         } else if (value !== '') {
             query[key] = String(value)
         }
@@ -116,271 +208,231 @@ function applyFilters(targetPage = 1) {
     })
 }
 
-
 function resetFilters() {
+    for (const [key, value] of Object.entries(initialFilters)) {
+        filters[key] = Array.isArray(value) ? [] : value
+    }
+
     router.push({
         name: 'catalog'
     })
 }
 
-
-watch(
-    () => route.fullPath,
-    () => {
-        if (route.name === 'catalog') {
-            loadProducts()
+function changePage(number) {
+    router.push({
+        name: 'catalog',
+        query: {
+            ...route.query,
+            page: number
         }
-    },
-    { immediate: true }
-)
+    })
+}
+
+watch(() => route.query, loadProducts, { immediate: true })
 </script>
 
-
 <template>
-
-    <div class="breadcrumbs">
-        Главная / Каталог
-    </div>
-
     <h1>Каталог подшипников</h1>
-
 
     <div class="catalog-layout">
 
-        <!-- Фильтры -->
-
-        <form
-            class="panel catalog-filters"
-            @submit.prevent="applyFilters(1)"
-        >
+        <aside class="panel catalog-filters">
 
             <h2>Фильтры</h2>
 
-            <div class="form-field">
+            <form @submit.prevent="applyFilters">
 
-                <label for="filter-manufacturer">
-                    Производитель
+                <!-- Тип подшипника -->
+
+                <details class="filter-section">
+                    <summary>
+                        Тип подшипника
+
+                        <span v-if="filters.type.length" class="filter-count">
+                            {{ filters.type.length }}
+                        </span>
+                    </summary>
+
+                    <div class="filter-options">
+                        <label v-for="item in types" :key="item.id" class="filter-option">
+                            <input v-model="filters.type" type="checkbox" :value="String(item.id)">
+                            <span>{{ item.name }}</span>
+                        </label>
+                    </div>
+                </details>
+
+                <!-- Габариты -->
+
+                <h3>Габариты, мм</h3>
+
+                <div class="filter-grid">
+                    <label v-for="[key, label] in dimensions" :key="key" class="form-field">
+                        {{ label }}
+
+                        <input v-model="filters[key]" type="number" min="0" step="any">
+                    </label>
+                </div>
+
+                <!-- Наличие -->
+
+                <label class="checkbox-label">
+                    <input v-model="filters.in_stock" type="checkbox">
+                    Только в наличии
                 </label>
 
-                <select
-                    id="filter-manufacturer"
-                    v-model="filters.manufacturer"
-                >
+                <!-- Конструктивные характеристики -->
 
-                    <option value="">
-                        Все производители
-                    </option>
+                <details v-for="[key, label] in characteristics" :key="key" class="filter-section">
+                    <summary>
+                        {{ label }}
 
-                    <option
-                        v-for="item in manufacturers"
-                        :key="item.id"
-                        :value="String(item.id)"
-                    >
-                        {{ item.code }}
-                    </option>
+                        <span v-if="filters[key].length" class="filter-count">
+                            {{ filters[key].length }}
+                        </span>
+                    </summary>
 
-                </select>
+                    <div class="filter-options">
 
-            </div>
+                        <label v-for="value in filterOptions[key] || []" :key="value" class="filter-option">
+                            <input v-model="filters[key]" type="checkbox" :value="String(value)">
 
+                            <span>
+                                {{ optionLabel(key, value) }}
+                            </span>
+                        </label>
 
-            <div class="form-field">
+                        <div v-if="!filterOptions[key]?.length" class="muted">
+                            Нет значений
+                        </div>
 
-                <label for="filter-type">
-                    Тип подшипника
-                </label>
+                    </div>
+                </details>
 
-                <select
-                    id="filter-type"
-                    v-model="filters.type"
-                >
+                <!-- Грузоподъёмность -->
 
-                    <option value="">
-                        Все типы
-                    </option>
+                <details class="filter-section">
+                    <summary>Грузоподъёмность</summary>
 
-                    <option
-                        v-for="item in types"
-                        :key="item.id"
-                        :value="String(item.id)"
-                    >
-                        {{ item.name_ru }}
-                    </option>
+                    <label v-for="[key, label] in loads" :key="key" class="form-field">
+                        {{ label }}, кН
 
-                </select>
+                        <input v-model="filters[key]" type="number" min="0" step="any" placeholder="Не менее">
+                    </label>
+                </details>
 
-            </div>
+                <!-- Частота вращения -->
 
+                <details class="filter-section">
+                    <summary>Частота вращения</summary>
 
-            <div
-                v-for="field in [
-                    { key: 'd', label: 'Внутренний диаметр d, мм' },
-                    { key: 'D', label: 'Наружный диаметр D, мм' },
-                    { key: 'B', label: 'Ширина B, мм' },
-                    { key: 'H', label: 'Высота H, мм' }
-                ]"
-                :key="field.key"
-                class="form-field"
-            >
+                    <label v-for="[key, label] in speeds" :key="key" class="form-field">
+                        {{ label }}, об/мин
 
-                <label :for="`filter-${field.key}`">
-                    {{ field.label }}
-                </label>
+                        <input v-model="filters[key]" type="number" min="0" step="1" placeholder="Не менее">
+                    </label>
+                </details>
 
-                <input
-                    :id="`filter-${field.key}`"
-                    v-model="filters[field.key]"
-                    type="number"
-                    min="0.0001"
-                    step="any"
-                >
+                <!-- Масса -->
 
-            </div>
+                <details class="filter-section">
+                    <summary>Масса</summary>
 
+                    <label class="form-field">
+                        Масса, кг
 
-            <label class="checkbox-label">
+                        <input v-model="filters.max_mass_kg" type="number" min="0" step="any" placeholder="Не более">
+                    </label>
+                </details>
 
-                <input
-                    type="checkbox"
-                    v-model="filters.in_stock"
-                >
+                <!-- Производители -->
 
-                Только в наличии
+                <details class="filter-section">
+                    <summary>
+                        Производитель
 
-            </label>
+                        <span v-if="filters.manufacturer.length" class="filter-count">
+                            {{ filters.manufacturer.length }}
+                        </span>
+                    </summary>
 
+                    <div class="filter-options">
+                        <label v-for="item in manufacturers" :key="item.id" class="filter-option">
+                            <input v-model="filters.manufacturer" type="checkbox" :value="String(item.id)">
 
-            <button
-                type="submit"
-                class="button button-primary"
-                :disabled="busy"
-            >
-                Применить
-            </button>
+                            <span>{{ item.name }}</span>
+                        </label>
+                    </div>
+                </details>
 
-            <button
-                type="button"
-                class="button button-secondary"
-                @click="resetFilters"
-            >
-                Сбросить
-            </button>
+                <!-- Цена -->
 
-        </form>
+                <h3>Цена, ₽</h3>
 
+                <div class="filter-grid">
+                    <input v-model="filters.min_price" type="number" min="0" step="0.01" placeholder="От">
 
-        <!-- Товары -->
+                    <input v-model="filters.max_price" type="number" min="0" step="0.01" placeholder="До">
+                </div>
 
-        <section>
+                <!-- Действия -->
 
-            <form
-                class="catalog-toolbar"
-                @submit.prevent="applyFilters(1)"
-            >
+                <div class="filter-actions">
+                    <button class="button button-primary" type="submit">
+                        Применить
+                    </button>
 
-                <input
-                    v-model="filters.search"
-                    placeholder="Поиск по артикулу"
-                    aria-label="Поиск в каталоге"
-                >
-
-                <button class="button button-primary">
-                    Найти
-                </button>
-
-                <select
-                    v-model="filters.sort"
-                    aria-label="Сортировка"
-                    @change="applyFilters(1)"
-                >
-
-                    <option value="article">
-                        По артикулу
-                    </option>
-
-                    <option value="price_asc">
-                        Сначала дешевле
-                    </option>
-
-                    <option value="price_desc">
-                        Сначала дороже
-                    </option>
-
-                    <option value="stock">
-                        По наличию
-                    </option>
-
-                </select>
+                    <button class="button button-secondary" type="button" @click="resetFilters">
+                        Сбросить
+                    </button>
+                </div>
 
             </form>
 
+        </aside>
+        <section>
 
-            <div class="catalog-count">
-                Найдено товаров: {{ total }}
+            <div class="catalog-toolbar">
+                <span class="catalog-count">
+                    Найдено товаров: {{ total }}
+                </span>
+
+                <select v-model="filters.sort" @change="applyFilters">
+                    <option value="article">По артикулу</option>
+                    <option value="price_asc">Сначала дешевле</option>
+                    <option value="price_desc">Сначала дороже</option>
+                    <option value="stock">По наличию</option>
+                </select>
             </div>
 
-            <div v-if="error" class="error-message">
+            <div v-if="loading" class="empty-state">
+                Загрузка...
+            </div>
+
+            <div v-else-if="error" class="error-message">
                 {{ error }}
             </div>
 
-            <div v-else-if="busy" class="empty-state">
-                Загрузка товаров...
+            <div v-else-if="products.length === 0" class="empty-state">
+                Товары не найдены
             </div>
-
-            <div v-else-if="!items.length" class="panel empty-state">
-
-                <h3>Товары не найдены</h3>
-
-                <p>
-                    Попробуйте изменить параметры поиска
-                    или воспользоваться подбором аналогов.
-                </p>
-
-                <RouterLink
-                    to="/selection"
-                    class="button button-primary"
-                >
-                    Подобрать аналог
-                </RouterLink>
-
-            </div>
-
 
             <div v-else class="products-grid">
-
-                <ProductCard
-                    v-for="product in items"
-                    :key="product.id"
-                    :product="product"
-                />
-
+                <ProductCard v-for="product in products" :key="product.id" :product="product" />
             </div>
 
-
-            <div v-if="pages > 1" class="pagination">
-
-                <button
-                    class="button button-secondary"
-                    :disabled="page <= 1"
-                    @click="applyFilters(page - 1)"
-                >
-                    ← Назад
+            <div v-if="pages > 1 && !loading" class="pagination">
+                <button class="button button-secondary" :disabled="page <= 1" @click="changePage(page - 1)">
+                    Назад
                 </button>
 
-                <span>{{ page }} из {{ pages }}</span>
+                <span>Страница {{ page }} из {{ pages }}</span>
 
-                <button
-                    class="button button-secondary"
-                    :disabled="page >= pages"
-                    @click="applyFilters(page + 1)"
-                >
-                    Далее →
+                <button class="button button-secondary" :disabled="page >= pages" @click="changePage(page + 1)">
+                    Далее
                 </button>
-
             </div>
 
         </section>
 
     </div>
-
 </template>

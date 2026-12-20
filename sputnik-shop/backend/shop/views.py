@@ -133,134 +133,215 @@ def product_data(product):
     }
 
 
-# Получение каталога
-
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def products_view(request):
+    params = request.query_params
     queryset = product_queryset()
 
-    search = request.GET.get("search", "").strip()[:150]
+    # Поиск
+
+    search = params.get("search", "").strip()
 
     if search:
+        search_norm = "".join(
+            char for char in search.upper() if char.isalnum()
+        )
+
         queryset = queryset.annotate(
-            normalized_article=Upper(
-                Func(
-                    F("article"),
-                    Value(r"\s+"),
-                    Value(""),
-                    Value("g"),
-                    function="REGEXP_REPLACE",
-                    output_field=CharField(),
-                )
+            article_norm=Func(
+                Upper(F("article")),
+                Value("[^A-ZА-ЯЁ0-9]"),
+                Value(""),
+                Value("g"),
+                function="REGEXP_REPLACE",
+                output_field=CharField()
             )
         )
 
-        for word in search.split():
+        condition = (
+            Q(article__icontains=search)
+            | Q(name__icontains=search)
+            | Q(manufacturer__name__icontains=search)
+            | Q(manufacturer__code__icontains=search)
+        )
+
+        if search_norm:
+            condition |= Q(article_norm__contains=search_norm)
+
+        queryset = queryset.filter(condition)
+
+        # Производители и типы подшипников
+
+    manufacturers_selected = params.getlist("manufacturer")
+    types_selected = params.getlist("type")
+
+    try:
+        if manufacturers_selected:
             queryset = queryset.filter(
-                Q(normalized_article__contains=word.upper())
-                | Q(name__icontains=word)
-                | Q(manufacturer__code__icontains=word)
-                | Q(manufacturer__name__icontains=word)
+                manufacturer_id__in=[
+                    int(value) for value in manufacturers_selected
+                ]
             )
 
-    # Фильтрация по производителю и типу
-
-    reference_filters = {
-        "manufacturer": "manufacturer_id",
-        "type": "bearing_type_id",
-    }
-
-    for parameter, field in reference_filters.items():
-        value = request.GET.get(parameter, "")
-
-        if value:
-            if (
-                not value.isascii()
-                or not value.isdigit()
-                or len(value) > 10
-                or int(value) > 2147483647
-            ):
-                return Response({
-                    "error": "Некорректный фильтр"
-                }, status=400)
-
+        if types_selected:
             queryset = queryset.filter(
-                **{field: int(value)}
+                bearing_type_id__in=[
+                    int(value) for value in types_selected
+                ]
             )
 
-    # Фильтрация по габаритам
+    except ValueError:
+        return Response(
+            {"detail": "Некорректный производитель или тип подшипника"},
+            status=400
+        )
 
-    dimension_filters = {
+    # Характеристики с множественным выбором
+
+    choice_filters = [
+        "precision_class",
+        "seal",
+        "cage",
+        "arrangement",
+        "preload",
+        "rolling_element",
+        "contact_angle_deg"
+    ]
+
+    for field in choice_filters:
+        values = params.getlist(field)
+
+        if not values:
+            continue
+
+        if field == "contact_angle_deg":
+            try:
+                values = [Decimal(value) for value in values]
+
+                if any(
+                    not value.is_finite() or value < 0
+                    for value in values
+                ):
+                    raise InvalidOperation
+
+            except (InvalidOperation, ValueError):
+                return Response(
+                    {"detail": "Некорректный угол контакта"},
+                    status=400
+                )
+
+        queryset = queryset.filter(
+            **{f"{field}__in": values}
+        )
+
+    # Числовые характеристики
+
+    numeric_filters = {
         "d": "inner_d",
         "D": "outer_d",
         "B": "width",
         "H": "height",
+
+        "min_Cr_kN": "Cr_kN__gte",
+        "min_C0r_kN": "C0r_kN__gte",
+        "min_Ca_kN": "Ca_kN__gte",
+        "min_C0a_kN": "C0a_kN__gte",
+
+        "min_speed_grease_rpm": "speed_grease_rpm__gte",
+        "min_speed_oil_rpm": "speed_oil_rpm__gte",
+        "min_speed_oil_air_rpm": "speed_oil_air_rpm__gte",
+
+        "max_mass_kg": "mass_kg__lte",
+
+        "min_price": "price__gte",
+        "max_price": "price__lte"
     }
 
-    for parameter, field in dimension_filters.items():
-        value = request.GET.get(parameter, "")
+    for parameter, lookup in numeric_filters.items():
+        value = params.get(parameter)
 
-        if value:
+        if value not in (None, ""):
             try:
-                number = Decimal(
-                    value.replace(",", ".")
+                number = Decimal(value.replace(",", "."))
+
+                if not number.is_finite() or number < 0:
+                    raise InvalidOperation
+
+                queryset = queryset.filter(
+                    **{lookup: number}
                 )
 
-                if (
-                    not number.is_finite()
-                    or number <= 0
-                    or number >= 100000000
-                    or number != number.quantize(Decimal("0.0001"))
-                ):
-                    raise ValueError
-
             except (InvalidOperation, ValueError):
-                return Response({
-                    "error": "Некорректное значение габарита"
-                }, status=400)
-
-            queryset = queryset.filter(
-                **{field: number}
-            )
+                return Response(
+                    {"detail": f"Некорректное значение: {parameter}"},
+                    status=400
+                )
 
     # Наличие
 
-    if request.GET.get("in_stock") == "1":
+    if params.get("in_stock") == "1":
         queryset = queryset.filter(stock__gt=0)
 
     # Сортировка
 
-    sorting = request.GET.get("sort", "article")
+    sort = params.get("sort", "article")
 
-    sort_fields = {
+    sorting = {
         "article": ["article", "pk"],
-
-        "price_asc": [
-            F("price").asc(nulls_last=True),
-            "pk",
-        ],
-
-        "price_desc": [
-            F("price").desc(nulls_last=True),
-            "pk",
-        ],
-
-        "stock": ["-stock", "pk"],
+        "price_asc": [F("price").asc(nulls_last=True), "pk"],
+        "price_desc": [F("price").desc(nulls_last=True), "pk"],
+        "stock": ["-stock", "article", "pk"]
     }
 
     queryset = queryset.order_by(
-        *sort_fields.get(
-            sorting,
-            sort_fields["article"],
-        )
+        *sorting.get(sort, sorting["article"])
     )
+
+    # Пагинация
 
     paginator = Paginator(queryset, 24)
+    page = paginator.get_page(params.get("page", 1))
 
-    page = paginator.get_page(
-        request.GET.get("page", 1)
-    )
+    # Справочники для фильтров
+
+    manufacturers = [
+        {
+            "id": item.id,
+            "code": item.code,
+            "name": item.name or item.code
+        }
+        for item in Manufacturer.objects.order_by("code")
+    ]
+
+    types = [
+        {
+            "id": item.id,
+            "code": item.code,
+            "name": item.name_ru
+        }
+        for item in BearingType.objects.order_by("name_ru")
+    ]
+
+    # Значения существующих характеристик товаров
+
+    filter_options = {}
+
+    for field in choice_filters:
+        values = (
+            Product.objects
+            .filter(is_active=True)
+            .exclude(**{f"{field}__isnull": True})
+            .values_list(field, flat=True)
+            .order_by(field)
+            .distinct()
+        )
+
+        filter_options[field] = [
+            json_value(value)
+            for value in values
+            if value != ""
+        ]
 
     return Response({
         "items": [
@@ -272,21 +353,9 @@ def products_view(request):
         "page": page.number,
         "pages": paginator.num_pages,
 
-        "manufacturers": list(
-            Manufacturer.objects.order_by("code").values(
-                "id",
-                "code",
-                "name",
-            )
-        ),
-
-        "types": list(
-            BearingType.objects.order_by("name_ru").values(
-                "id",
-                "code",
-                "name_ru",
-            )
-        ),
+        "manufacturers": manufacturers,
+        "types": types,
+        "filters": filter_options
     })
 
 
