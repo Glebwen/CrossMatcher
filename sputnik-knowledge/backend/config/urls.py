@@ -13,4 +13,7 @@ urlpatterns = [
     path("api/expert/login/", expert_api.login_view),
     path("api/expert/logout/", expert_api.logout_view),
     path("api/expert/dashboard/", expert_api.dashboard_view),
+    path("api/expert/references/", expert_api.references_view),
+    path("api/expert/references/<slug:resource>/", expert_api.reference_view),
+    path("api/expert/references/<slug:resource>/<int:pk>/", expert_api.reference_view),
 ]

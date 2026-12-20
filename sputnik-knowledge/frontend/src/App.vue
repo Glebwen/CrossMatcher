@@ -1,6 +1,8 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { api } from './api'
+import References from './References.vue'
+
 
 const user = ref(null)
 const loading = ref(true)
@@ -11,13 +13,14 @@ const login = ref('')
 const password = ref('')
 
 const statistics = ref(null)
+const currentSection = ref('Главная')
 
 const sections = [
     { title: 'Главная', ready: true },
     { title: 'Подшипники', ready: false },
     { title: 'Типоразмеры', ready: false },
     { title: 'Правила парсинга', ready: false },
-    { title: 'Справочники', ready: false },
+    { title: 'Справочники', ready: true },
     { title: 'Отсутствующие артикулы', ready: false },
     { title: 'Проверка подбора', ready: false },
     { title: 'Журнал действий', ready: false }
@@ -109,11 +112,29 @@ async function signOut() {
 
         user.value = null
         statistics.value = null
+        currentSection.value = 'Главная'
         login.value = ''
         password.value = ''
 
     } catch (e) {
         error.value = e.message
+    }
+}
+
+async function openSection(section) {
+    if (!section.ready) {
+        return
+    }
+
+    currentSection.value = section.title
+    error.value = ''
+
+    if (section.title === 'Главная') {
+        try {
+            await loadDashboard()
+        } catch (e) {
+            error.value = e.message
+        }
     }
 }
 
@@ -200,8 +221,9 @@ onMounted(checkSession)
                     v-for="section in sections"
                     :key="section.title"
                     class="nav-item"
-                    :class="{ active: section.ready }"
+                    :class="{ active: currentSection === section.title }"
                     :disabled="!section.ready"
+                    @click="openSection(section)"
                 >
                     {{ section.title }}
                 </button>
@@ -222,7 +244,7 @@ onMounted(checkSession)
 
             <header class="topbar">
 
-                <h1>Главная</h1>
+                <h1>{{ currentSection }}</h1>
 
                 <div class="user-info">
                     {{ user.full_name || user.login }}
@@ -236,25 +258,35 @@ onMounted(checkSession)
                     {{ error }}
                 </div>
 
-                <h2>База знаний</h2>
+                <template v-if="currentSection === 'Главная'">
 
-                <div class="statistics-grid">
+                    <h2>База знаний</h2>
 
-                    <div
-                        v-for="card in cards"
-                        :key="card.title"
-                        class="stat-card"
-                    >
-                        <div class="stat-value">
-                            {{ formatNumber(card.value) }}
+                    <div class="statistics-grid">
+
+                        <div
+                            v-for="card in cards"
+                            :key="card.title"
+                            class="stat-card"
+                        >
+
+                            <div class="stat-value">
+                                {{ formatNumber(card.value) }}
+                            </div>
+
+                            <div class="stat-title">
+                                {{ card.title }}
+                            </div>
+
                         </div>
 
-                        <div class="stat-title">
-                            {{ card.title }}
-                        </div>
                     </div>
 
-                </div>
+                </template>
+
+                <References
+                    v-else-if="currentSection === 'Справочники'"
+                />
 
             </main>
 
