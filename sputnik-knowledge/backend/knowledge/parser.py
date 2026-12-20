@@ -394,22 +394,30 @@ def parse_article(
         return result
 
     if manufacturer_id is None:
-
         result["warnings"].append(
-            "Производитель не определён"
+            "Производитель не определён. "
+            "Применяются правила всех производителей"
         )
-
-        return result
 
     if not prefix and not suffix:
         return result
 
-    rules = list(
-        DesignationCode.objects.filter(
-            manufacturer_id=manufacturer_id,
-            is_active=True,
-        )
+    rules_queryset = DesignationCode.objects.select_related(
+        "manufacturer"
+    ).filter(
+        is_active=True
+    ).exclude(
+        manufacturer__code__iexact="GOST"
+    ).exclude(
+        manufacturer__code="ГОСТ"
     )
+
+    if manufacturer_id is not None:
+        rules_queryset = rules_queryset.filter(
+            manufacturer_id=manufacturer_id
+        )
+
+    rules = list(rules_queryset)
 
     prefix_rules, unknown_prefix = parse_extra_codes(
         prefix,
@@ -426,6 +434,35 @@ def parse_article(
     resolved = {}
     conflicts = set()
     invalid_rule = False
+
+
+    if manufacturer_id is None:
+        for matched_rules in (prefix_rules, suffix_rules):
+
+            rules_by_code = defaultdict(list)
+
+            for rule in matched_rules:
+                rules_by_code[normalize(rule.code)].append(rule)
+
+            for code, code_rules in rules_by_code.items():
+                targets_by_manufacturer = defaultdict(set)
+
+                for rule in code_rules:
+                    targets_by_manufacturer[
+                        rule.manufacturer_id
+                    ].add(rule.target_column)
+
+                target_sets = list(
+                    targets_by_manufacturer.values()
+                )
+
+                if len(target_sets) > 1:
+                    common_targets = set.intersection(*target_sets)
+                    all_targets = set.union(*target_sets)
+
+                    conflicts.update(
+                        all_targets - common_targets
+                    )
 
     for rule in prefix_rules + suffix_rules:
 
@@ -453,6 +490,7 @@ def parse_article(
             resolved[target] = value
 
         result["parsed_rules"].append({
+            "manufacturer": rule.manufacturer.code,
             "code": rule.code,
             "characteristic": target,
             "value": rule.target_value,
