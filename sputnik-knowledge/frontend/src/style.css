@@ -630,3 +630,117 @@ p {
             repeat(auto-fit, minmax(150px, 1fr));
     }
 }
+
+/* Фильтрация таблиц */
+
+.filter-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+
+    gap: 10px;
+    margin-bottom: 22px;
+}
+
+.filter-bar .search-input {
+    flex: 2;
+}
+
+.filter-select {
+    flex: 1;
+
+    min-width: 180px;
+    max-width: 320px;
+
+    padding: 11px 14px;
+
+    background: #ffffff;
+
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    color: #172e43;
+    outline: none;
+}
+
+.filter-select:focus {
+    border-color: var(--primary);
+}
+
+/* Пагинация */
+
+.pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    flex-wrap: wrap;
+
+    gap: 16px;
+    margin-top: 24px;
+}
+
+.pagination-buttons {
+    display: flex;
+    align-items: center;
+
+    gap: 6px;
+}
+
+.pagination-buttons .button {
+    min-width: 36px;
+
+    padding: 8px 12px;
+}
+
+.pagination-buttons .button:disabled {
+    opacity: 0.4;
+}
+
+.pagination-buttons span {
+    padding: 0 12px;
+
+    color: #46586b;
+    font-size: 14px;
+}
+
+/* Дополнительные элементы форм */
+
+.form-section-title {
+    margin-top: 12px;
+    margin-bottom: 20px;
+
+    padding-bottom: 12px;
+
+    border-bottom: 1px solid var(--border);
+
+    font-size: 17px;
+}
+
+.form-notice {
+    padding: 14px 16px;
+
+    margin-bottom: 24px;
+
+    background: #edf4fc;
+
+    border: 1px solid #d2e3f7;
+    border-radius: 8px;
+
+    color: #42617f;
+    font-size: 14px;
+}
+
+@media (max-width: 800px) {
+    .filter-select {
+        max-width: none;
+    }
+
+    .filter-bar .search-input {
+        flex-basis: 100%;
+    }
+
+    .pagination {
+        justify-content: center;
+    }
+}

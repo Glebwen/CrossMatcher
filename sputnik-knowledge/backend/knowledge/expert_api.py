@@ -27,6 +27,12 @@ from django.db import transaction, IntegrityError
 from django.db.models.deletion import ProtectedError
 from django.views.decorators.http import require_http_methods
 
+import re
+from decimal import Decimal
+
+from django.core.paginator import Paginator
+from django.db.models import Q
+
 
 
 def user_data(user):
@@ -491,6 +497,298 @@ def reference_view(request, resource, pk=None):
                 "Невозможно удалить запись: "
                 "она используется другими объектами"
             )
+        }, status=409)
+
+    except IntegrityError:
+        return JsonResponse({
+            "error": "Нарушено ограничение целостности данных"
+        }, status=409)
+
+DIMENSION_FIELDS = (
+    "type",
+    "base_number",
+    "series",
+    "inner_d",
+    "outer_d",
+    "width",
+    "height",
+)
+
+
+def dimension_data(instance):
+    def decimal_value(value):
+        return str(value) if value is not None else None
+
+    return {
+        "id": instance.pk,
+
+        "type": instance.type_id,
+        "type_code": instance.type.code,
+        "type_name": instance.type.name_ru,
+
+        "base_number": instance.base_number,
+        "series": instance.series,
+
+        "inner_d": decimal_value(instance.inner_d),
+        "outer_d": decimal_value(instance.outer_d),
+        "width": decimal_value(instance.width),
+        "height": decimal_value(instance.height),
+    }
+
+
+def dimension_search(queryset, search):
+    search = re.sub(
+        r"(?<=\d)\s*[xх×*]\s*(?=\d)",
+        " ",
+        search,
+        flags=re.IGNORECASE,
+    )
+
+    for word in search.split():
+        condition = (
+            Q(base_number__icontains=word)
+            | Q(series__icontains=word)
+            | Q(type__code__icontains=word)
+            | Q(type__name_ru__icontains=word)
+        )
+
+        number = word.replace(",", ".")
+
+        if re.fullmatch(r"\d{1,8}(?:\.\d{1,4})?", number):
+            value = Decimal(number)
+
+            condition |= (
+                Q(inner_d=value)
+                | Q(outer_d=value)
+                | Q(width=value)
+                | Q(height=value)
+            )
+
+        queryset = queryset.filter(condition)
+
+    return queryset
+
+
+@require_http_methods(["GET", "POST", "PUT", "DELETE"])
+@csrf_protect
+@never_cache
+def dimensions_view(request, pk=None):
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            "error": "Требуется авторизация"
+        }, status=401)
+
+    # Получение типоразмеров
+
+    if request.method == "GET":
+        queryset = StandardDimension.objects.select_related(
+            "type"
+        ).order_by(
+            "base_number",
+            "pk",
+        )
+
+        if pk is not None:
+            instance = queryset.filter(pk=pk).first()
+
+            if instance is None:
+                return JsonResponse({
+                    "error": "Типоразмер не найден"
+                }, status=404)
+
+            return JsonResponse(dimension_data(instance))
+
+        search = request.GET.get("search", "").strip()[:150]
+        type_id = request.GET.get("type", "")
+
+        if type_id:
+            if (
+                not type_id.isascii()
+                or not type_id.isdigit()
+                or len(type_id) > 10
+            ):
+                return JsonResponse({
+                    "error": "Некорректный тип подшипника"
+                }, status=400)
+
+            if int(type_id) > 2147483647:
+                return JsonResponse({
+                    "error": "Некорректный тип подшипника"
+                }, status=400)
+
+            queryset = queryset.filter(type_id=int(type_id))
+
+        if search:
+            queryset = dimension_search(queryset, search)
+
+        paginator = Paginator(queryset, 50)
+
+        page = paginator.get_page(
+            request.GET.get("page", 1)
+        )
+
+        return JsonResponse({
+            "items": [
+                dimension_data(instance)
+                for instance in page.object_list
+            ],
+
+            "total": paginator.count,
+            "page": page.number,
+            "pages": paginator.num_pages,
+
+            "types": list(
+                BearingType.objects.order_by("code").values(
+                    "id",
+                    "code",
+                    "name_ru",
+                )
+            ),
+        })
+
+    # Проверка адреса запроса
+
+    if request.method == "POST" and pk is not None:
+        return JsonResponse({
+            "error": "Некорректный адрес"
+        }, status=405)
+
+    if request.method in ("PUT", "DELETE") and pk is None:
+        return JsonResponse({
+            "error": "Не указан идентификатор типоразмера"
+        }, status=405)
+
+    try:
+        with transaction.atomic():
+            instance = None
+
+            if pk is not None:
+                instance = StandardDimension.objects.select_for_update().filter(
+                    pk=pk
+                ).first()
+
+                if instance is None:
+                    return JsonResponse({
+                        "error": "Типоразмер не найден"
+                    }, status=404)
+
+            # Удаление
+
+            if request.method == "DELETE":
+                if Bearing.objects.filter(dimension=instance).exists():
+                    return JsonResponse({
+                        "error": (
+                            "Нельзя удалить типоразмер: "
+                            "к нему привязаны подшипники"
+                        )
+                    }, status=409)
+
+                old_data = dimension_data(instance)
+
+                instance.delete()
+
+                write_journal(
+                    request,
+                    "delete",
+                    "standard_dimension",
+                    pk,
+                    {"before": old_data},
+                )
+
+                return JsonResponse({"success": True})
+
+            # Добавление и редактирование
+
+            try:
+                data = json.loads(request.body)
+            except (ValueError, UnicodeDecodeError):
+                return JsonResponse({
+                    "error": "Некорректные данные"
+                }, status=400)
+
+            if not isinstance(data, dict):
+                return JsonResponse({
+                    "error": "Некорректные данные"
+                }, status=400)
+
+            old_data = (
+                dimension_data(instance)
+                if instance is not None
+                else None
+            )
+
+            Form = modelform_factory(
+                StandardDimension,
+                fields=DIMENSION_FIELDS,
+            )
+
+            form = Form(
+                data=data,
+                instance=instance,
+            )
+
+            if form.is_valid():
+                cleaned = form.cleaned_data
+
+                for field in (
+                    "inner_d",
+                    "outer_d",
+                    "width",
+                    "height",
+                ):
+                    value = cleaned.get(field)
+
+                    if value is not None and value <= 0:
+                        form.add_error(
+                            field,
+                            "Размер должен быть больше нуля",
+                        )
+
+                inner_d = cleaned.get("inner_d")
+                outer_d = cleaned.get("outer_d")
+
+                if (
+                    inner_d is not None
+                    and outer_d is not None
+                    and outer_d <= inner_d
+                ):
+                    form.add_error(
+                        "outer_d",
+                        "Наружный диаметр должен быть больше внутреннего",
+                    )
+
+            if form.errors:
+                return JsonResponse({
+                    "error": "Проверьте введённые данные",
+                    "fields": {
+                        name: list(errors)
+                        for name, errors in form.errors.items()
+                    },
+                }, status=400)
+
+            saved = form.save()
+
+            new_data = dimension_data(saved)
+
+            write_journal(
+                request,
+                "create" if old_data is None else "update",
+                "standard_dimension",
+                saved.pk,
+                {
+                    "before": old_data,
+                    "after": new_data,
+                },
+            )
+
+            return JsonResponse(
+                new_data,
+                status=201 if old_data is None else 200,
+            )
+
+    except ProtectedError:
+        return JsonResponse({
+            "error": "Типоразмер используется другими объектами"
         }, status=409)
 
     except IntegrityError:

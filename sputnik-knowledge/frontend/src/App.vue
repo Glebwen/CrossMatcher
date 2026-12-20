@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { api } from './api'
 import References from './References.vue'
+import Dimensions from './Dimensions.vue'
 
 
 const user = ref(null)
@@ -18,7 +19,7 @@ const currentSection = ref('Главная')
 const sections = [
     { title: 'Главная', ready: true },
     { title: 'Подшипники', ready: false },
-    { title: 'Типоразмеры', ready: false },
+    { title: 'Типоразмеры', ready: true },
     { title: 'Правила парсинга', ready: false },
     { title: 'Справочники', ready: true },
     { title: 'Отсутствующие артикулы', ready: false },
@@ -286,6 +287,9 @@ onMounted(checkSession)
 
                 <References
                     v-else-if="currentSection === 'Справочники'"
+                />
+                <Dimensions
+                    v-else-if="currentSection === 'Типоразмеры'"
                 />
 
             </main>

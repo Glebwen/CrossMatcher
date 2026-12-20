@@ -16,4 +16,6 @@ urlpatterns = [
     path("api/expert/references/", expert_api.references_view),
     path("api/expert/references/<slug:resource>/", expert_api.reference_view),
     path("api/expert/references/<slug:resource>/<int:pk>/", expert_api.reference_view),
+    path("api/expert/dimensions/", expert_api.dimensions_view),
+    path("api/expert/dimensions/<int:pk>/", expert_api.dimensions_view),
 ]
