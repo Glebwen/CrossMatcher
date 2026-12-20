@@ -33,6 +33,7 @@ from decimal import Decimal
 from django.core.paginator import Paginator
 from django.db.models import Q
 
+from .models import normalized_expression
 
 
 def user_data(user):
@@ -578,7 +579,6 @@ def dimensions_view(request, pk=None):
             "error": "Требуется авторизация"
         }, status=401)
 
-    # Получение типоразмеров
 
     if request.method == "GET":
         queryset = StandardDimension.objects.select_related(
@@ -646,7 +646,6 @@ def dimensions_view(request, pk=None):
             ),
         })
 
-    # Проверка адреса запроса
 
     if request.method == "POST" and pk is not None:
         return JsonResponse({
@@ -672,7 +671,6 @@ def dimensions_view(request, pk=None):
                         "error": "Типоразмер не найден"
                     }, status=404)
 
-            # Удаление
 
             if request.method == "DELETE":
                 if Bearing.objects.filter(dimension=instance).exists():
@@ -697,7 +695,6 @@ def dimensions_view(request, pk=None):
 
                 return JsonResponse({"success": True})
 
-            # Добавление и редактирование
 
             try:
                 data = json.loads(request.body)
@@ -789,6 +786,372 @@ def dimensions_view(request, pk=None):
     except ProtectedError:
         return JsonResponse({
             "error": "Типоразмер используется другими объектами"
+        }, status=409)
+
+    except IntegrityError:
+        return JsonResponse({
+            "error": "Нарушено ограничение целостности данных"
+        }, status=409)
+
+BEARING_REFERENCES = {
+    "manufacturer": Manufacturer,
+    "precision_class": PrecisionClass,
+    "seal": SealType,
+    "cage": CageType,
+    "arrangement": Arrangement,
+    "preload": PreloadClass,
+    "rolling_element_material": RollingElementMaterial,
+}
+
+
+BEARING_NUMERIC_FIELDS = (
+    "contact_angle_deg",
+
+    "Cr_kN",
+    "C0r_kN",
+    "Ca_kN",
+    "C0a_kN",
+
+    "speed_grease_rpm",
+    "speed_oil_rpm",
+    "speed_oil_air_rpm",
+
+    "mass_kg",
+)
+
+
+BEARING_FIELDS = (
+    "designation",
+    "dimension",
+    *BEARING_REFERENCES,
+    *BEARING_NUMERIC_FIELDS,
+)
+
+def expert_bearing_data(instance):
+    data = {
+        "id": instance.pk,
+        "designation": instance.designation,
+
+        "dimension": instance.dimension_id,
+        "dimension_info": dimension_data(instance.dimension),
+
+        "manufacturer_code": instance.manufacturer.code,
+
+        "precision_code": (
+            instance.precision_class.code
+            if instance.precision_class_id
+            else None
+        ),
+    }
+
+    for field in BEARING_REFERENCES:
+        data[field] = getattr(instance, f"{field}_id")
+
+    for field in BEARING_NUMERIC_FIELDS:
+        value = getattr(instance, field)
+
+        data[field] = (
+            str(value)
+            if isinstance(value, Decimal)
+            else value
+        )
+
+    return data
+
+
+def bearing_select_options():
+    result = {}
+
+    for field, model in BEARING_REFERENCES.items():
+        key = (
+            "name_en"
+            if model is RollingElementMaterial
+            else "code"
+        )
+
+        result[field] = []
+
+        for instance in model.objects.order_by(key):
+            code = getattr(instance, key)
+
+            name = (
+                getattr(instance, "name_ru", None)
+                or getattr(instance, "name", None)
+            )
+
+            label = (
+                f"{code} — {name}"
+                if name and name != code
+                else code
+            )
+
+            result[field].append({
+                "id": instance.pk,
+                "label": label,
+            })
+
+    result["types"] = list(
+        BearingType.objects.order_by("code").values(
+            "id",
+            "code",
+            "name_ru",
+        )
+    )
+
+    return result
+
+
+@require_http_methods(["GET", "POST", "PUT", "DELETE"])
+@csrf_protect
+@never_cache
+def bearings_view(request, pk=None):
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            "error": "Требуется авторизация"
+        }, status=401)
+
+    # Получение подшипников
+
+    if request.method == "GET":
+
+        queryset = Bearing.objects.select_related(
+            "dimension__type",
+            *BEARING_REFERENCES,
+        ).order_by(
+            "designation",
+            "manufacturer__code",
+            "pk",
+        )
+
+        if pk is not None:
+            instance = queryset.filter(pk=pk).first()
+
+            if instance is None:
+                return JsonResponse({
+                    "error": "Подшипник не найден"
+                }, status=404)
+
+            return JsonResponse(
+                expert_bearing_data(instance)
+            )
+
+        search = request.GET.get("search", "").strip()[:150]
+
+        filters = {
+            "manufacturer": "manufacturer_id",
+            "type": "dimension__type_id",
+        }
+
+        for parameter, field in filters.items():
+            value = request.GET.get(parameter, "")
+
+            if value:
+                if (
+                    not value.isascii()
+                    or not value.isdigit()
+                    or len(value) > 10
+                    or int(value) > 2147483647
+                ):
+                    return JsonResponse({
+                        "error": "Некорректный фильтр"
+                    }, status=400)
+
+                queryset = queryset.filter(
+                    **{field: int(value)}
+                )
+
+        if search:
+            queryset = queryset.annotate(
+                search_designation=normalized_expression(
+                    "designation"
+                )
+            )
+
+            for word in search.split():
+                normalized = "".join(word.upper().split())
+
+                queryset = queryset.filter(
+                    Q(search_designation__contains=normalized)
+                    | Q(manufacturer__code__icontains=word)
+                    | Q(dimension__base_number__icontains=word)
+                    | Q(dimension__series__icontains=word)
+                )
+
+        paginator = Paginator(queryset, 50)
+
+        page = paginator.get_page(
+            request.GET.get("page", 1)
+        )
+
+        return JsonResponse({
+            "items": [
+                expert_bearing_data(instance)
+                for instance in page.object_list
+            ],
+
+            "total": paginator.count,
+            "page": page.number,
+            "pages": paginator.num_pages,
+
+            "options": bearing_select_options(),
+        })
+
+    # Проверка адреса запроса
+
+    if request.method == "POST" and pk is not None:
+        return JsonResponse({
+            "error": "Некорректный адрес"
+        }, status=405)
+
+    if request.method in ("PUT", "DELETE") and pk is None:
+        return JsonResponse({
+            "error": "Не указан идентификатор подшипника"
+        }, status=405)
+
+    try:
+        with transaction.atomic():
+            instance = None
+
+            if pk is not None:
+                instance = Bearing.objects.select_for_update().filter(
+                    pk=pk
+                ).first()
+
+                if instance is None:
+                    return JsonResponse({
+                        "error": "Подшипник не найден"
+                    }, status=404)
+
+            # Удаление
+
+            if request.method == "DELETE":
+                old_data = expert_bearing_data(instance)
+
+                instance.delete()
+
+                write_journal(
+                    request,
+                    "delete",
+                    "bearing",
+                    pk,
+                    {"before": old_data},
+                )
+
+                return JsonResponse({"success": True})
+
+            # Добавление и редактирование
+
+            try:
+                data = json.loads(request.body)
+            except (ValueError, UnicodeDecodeError):
+                return JsonResponse({
+                    "error": "Некорректные данные"
+                }, status=400)
+
+            if not isinstance(data, dict):
+                return JsonResponse({
+                    "error": "Некорректные данные"
+                }, status=400)
+
+            old_data = (
+                expert_bearing_data(instance)
+                if instance is not None
+                else None
+            )
+
+            Form = modelform_factory(
+                Bearing,
+                fields=BEARING_FIELDS,
+            )
+
+            form = Form(
+                data=data,
+                instance=instance,
+            )
+
+            if form.is_valid():
+                cleaned = form.cleaned_data
+
+                # Проверка уникальности артикула
+
+                manufacturer = cleaned.get("manufacturer")
+                designation = cleaned.get("designation", "")
+
+                normalized = "".join(
+                    designation.upper().split()
+                )
+
+                if manufacturer and normalized:
+                    duplicates = Bearing.objects.filter(
+                        manufacturer=manufacturer
+                    ).annotate(
+                        search_designation=normalized_expression(
+                            "designation"
+                        )
+                    ).filter(
+                        search_designation=normalized
+                    )
+
+                    if pk is not None:
+                        duplicates = duplicates.exclude(pk=pk)
+
+                    if duplicates.exists():
+                        form.add_error(
+                            "designation",
+                            "Такой артикул этого производителя уже существует",
+                        )
+
+                # Проверка технических характеристик
+
+                for field in BEARING_NUMERIC_FIELDS:
+                    value = cleaned.get(field)
+
+                    if value is not None and value < 0:
+                        form.add_error(
+                            field,
+                            "Значение не может быть отрицательным",
+                        )
+
+                angle = cleaned.get("contact_angle_deg")
+
+                if angle is not None and angle > 90:
+                    form.add_error(
+                        "contact_angle_deg",
+                        "Угол контакта не может быть больше 90°",
+                    )
+
+            if form.errors:
+                return JsonResponse({
+                    "error": "Проверьте введённые данные",
+                    "fields": {
+                        name: list(errors)
+                        for name, errors in form.errors.items()
+                    },
+                }, status=400)
+
+            saved = form.save()
+
+            new_data = expert_bearing_data(saved)
+
+            write_journal(
+                request,
+                "create" if old_data is None else "update",
+                "bearing",
+                saved.pk,
+                {
+                    "before": old_data,
+                    "after": new_data,
+                },
+            )
+
+            return JsonResponse(
+                new_data,
+                status=201 if old_data is None else 200,
+            )
+
+    except ProtectedError:
+        return JsonResponse({
+            "error": "Подшипник используется другими объектами"
         }, status=409)
 
     except IntegrityError:

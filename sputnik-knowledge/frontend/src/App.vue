@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { api } from './api'
 import References from './References.vue'
 import Dimensions from './Dimensions.vue'
+import Bearings from './Bearings.vue'
 
 
 const user = ref(null)
@@ -18,7 +19,7 @@ const currentSection = ref('Главная')
 
 const sections = [
     { title: 'Главная', ready: true },
-    { title: 'Подшипники', ready: false },
+    { title: 'Подшипники', ready: true },
     { title: 'Типоразмеры', ready: true },
     { title: 'Правила парсинга', ready: false },
     { title: 'Справочники', ready: true },
@@ -144,13 +145,9 @@ onMounted(checkSession)
 
 <template>
 
-    <!-- Загрузка -->
-
     <div v-if="loading" class="loading-screen">
         Загрузка...
     </div>
-
-    <!-- Авторизация -->
 
     <div v-else-if="!user" class="login-screen">
 
@@ -203,8 +200,6 @@ onMounted(checkSession)
         </form>
 
     </div>
-
-    <!-- Панель эксперта -->
 
     <div v-else class="app-layout">
 
@@ -290,6 +285,9 @@ onMounted(checkSession)
                 />
                 <Dimensions
                     v-else-if="currentSection === 'Типоразмеры'"
+                />
+                <Bearings
+                    v-else-if="currentSection === 'Подшипники'"
                 />
 
             </main>

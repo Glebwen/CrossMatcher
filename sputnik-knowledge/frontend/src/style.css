@@ -744,3 +744,55 @@ p {
         justify-content: center;
     }
 }
+
+/* Выбор типоразмера */
+
+.dimension-picker {
+    position: relative;
+}
+
+.dimension-results {
+    display: flex;
+    flex-direction: column;
+
+    max-height: 260px;
+    overflow-y: auto;
+
+    border: 1px solid var(--border);
+    border-radius: 8px;
+
+    background: #ffffff;
+}
+
+.dimension-result {
+    width: 100%;
+
+    padding: 12px 14px;
+
+    background: #ffffff;
+    border: none;
+    border-bottom: 1px solid #edf0f3;
+
+    color: #172e43;
+
+    font-size: 14px;
+    text-align: left;
+}
+
+.dimension-result:last-child {
+    border-bottom: none;
+}
+
+.dimension-result:hover,
+.dimension-result:focus-visible {
+    background: #edf4fc;
+
+    color: var(--primary);
+}
+
+.dimension-result-message {
+    padding: 14px;
+
+    font-size: 14px;
+    color: var(--muted);
+}
