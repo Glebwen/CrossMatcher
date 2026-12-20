@@ -1090,3 +1090,37 @@ select:focus {
     color: #26723e;
     font-size: 14px;
 }
+
+.dimension-filter {
+    margin-bottom: 14px;
+}
+
+.dimension-filter > label {
+    display: block;
+    font-size: 14px;
+    margin-bottom: 7px;
+}
+
+.dimension-filter input {
+    width: 100%;
+    min-width: 0;
+}
+
+.product-precision {
+    font-size: 14px;
+    color: #64748b;
+    margin: 6px 0;
+}
+
+.product-precision strong {
+    color: #142c40;
+}
+
+.product-name {
+    font-size: 13px;
+    line-height: 1.4;
+    color: #526375;
+    margin: 5px 0;
+    overflow-wrap: anywhere;
+}
+

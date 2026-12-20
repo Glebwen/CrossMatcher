@@ -1,7 +1,7 @@
 <script setup>
 import { ref, reactive, watch, onMounted } from 'vue'
 
-import { api, formatPrice } from './api.js'
+import { api, formatPrice, productRoute } from './api.js'
 
 import {
     cartItems,
@@ -195,12 +195,7 @@ watch(cartItems, refreshCart, {
 
                     <div class="cart-item-info">
 
-                        <RouterLink
-                            :to="{
-                                name: 'product',
-                                params: { id: item.product.id }
-                            }"
-                        >
+                        <RouterLink :to="productRoute(item.product)">
                             <strong>
                                 {{ item.product.article }}
                             </strong>

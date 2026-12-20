@@ -369,3 +369,69 @@ class ShopTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_dimension_range(self):
+
+        response = self.client.get(
+            "/api/v1/products/",
+            {
+                "d_min": 65,
+                "d_max": 75
+            }
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["total"], 3)
+
+
+    def test_invalid_dimension_range(self):
+
+        response = self.client.get(
+            "/api/v1/products/",
+            {
+                "d_min": 80,
+                "d_max": 60
+            }
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+
+    def test_default_availability_sorting(self):
+
+        response = self.client.get(
+            "/api/v1/products/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        products = response.json()["items"]
+
+        self.assertEqual(products[0]["id"], self.product.pk)
+        self.assertEqual(products[1]["id"], self.product_hbb.pk)
+        self.assertEqual(products[2]["id"], self.product_nsk.pk)
+
+
+    def test_catalog_page_size(self):
+
+        Product.objects.bulk_create([
+            Product(
+                manufacturer=self.fag,
+                bearing_type=self.bearing_type,
+                article=f"TEST-{number}",
+                name=f"Тестовый подшипник {number}",
+                stock=1
+            )
+            for number in range(25)
+        ])
+
+        response = self.client.get(
+            "/api/v1/products/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+
+        self.assertEqual(len(data["items"]), 21)
+        self.assertEqual(data["page_size"], 21)

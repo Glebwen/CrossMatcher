@@ -4,7 +4,7 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.core.paginator import Paginator
-from django.db.models import Q, F, Value, Func, CharField, Prefetch
+from django.db.models import Q, F, Value, Func, CharField, Prefetch, Case, When, IntegerField
 from django.db.models.functions import Upper
 
 from rest_framework.decorators import api_view, permission_classes
@@ -235,6 +235,28 @@ def products_view(request):
             **{f"{field}__in": values}
         )
 
+    for field in ("d", "D", "B", "H"):
+        minimum = request.GET.get(f"{field}_min")
+        maximum = request.GET.get(f"{field}_max")
+
+        if minimum and maximum:
+            try:
+                lower = Decimal(minimum)
+                upper = Decimal(maximum)
+
+                if not lower.is_finite() or not upper.is_finite():
+                    raise ValueError
+
+                if lower > upper:
+                    return Response({
+                        "error": "Минимальный габарит не может превышать максимальный"
+                    }, status=400)
+
+            except (InvalidOperation, ValueError):
+                return Response({
+                    "error": "Некорректное значение габарита"
+                }, status=400)
+
     # Числовые характеристики
 
     numeric_filters = {
@@ -242,6 +264,18 @@ def products_view(request):
         "D": "outer_d",
         "B": "width",
         "H": "height",
+
+        "d_min": "inner_d__gte",
+        "d_max": "inner_d__lte",
+
+        "D_min": "outer_d__gte",
+        "D_max": "outer_d__lte",
+
+        "B_min": "width__gte",
+        "B_max": "width__lte",
+
+        "H_min": "height__gte",
+        "H_max": "height__lte",
 
         "min_Cr_kN": "Cr_kN__gte",
         "min_C0r_kN": "C0r_kN__gte",
@@ -285,9 +319,16 @@ def products_view(request):
 
     # Сортировка
 
-    sort = params.get("sort", "article")
+    sort = params.get("sort", "availability")
+
+    availability = Case(
+        When(stock__gt=0, then=Value(0)),
+        default=Value(1),
+        output_field=IntegerField()
+    )
 
     sorting = {
+        "availability": [availability, "article", "pk"],
         "article": ["article", "pk"],
         "price_asc": [F("price").asc(nulls_last=True), "pk"],
         "price_desc": [F("price").desc(nulls_last=True), "pk"],
@@ -295,12 +336,12 @@ def products_view(request):
     }
 
     queryset = queryset.order_by(
-        *sorting.get(sort, sorting["article"])
+        *sorting.get(sort, sorting["availability"])
     )
-
+    
     # Пагинация
 
-    paginator = Paginator(queryset, 24)
+    paginator = Paginator(queryset, 21)
     page = paginator.get_page(params.get("page", 1))
 
     # Справочники для фильтров
@@ -352,6 +393,7 @@ def products_view(request):
         "total": paginator.count,
         "page": page.number,
         "pages": paginator.num_pages,
+        "page_size": paginator.per_page,
 
         "manufacturers": manufacturers,
         "types": types,

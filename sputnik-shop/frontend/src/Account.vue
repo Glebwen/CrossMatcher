@@ -1,6 +1,6 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { api, formatPrice } from './api.js'
+import { api, formatPrice, productRoute } from './api.js'
 
 import {
     customer,
@@ -157,23 +157,15 @@ onMounted(async () => {
 
             <div class="auth-tabs">
 
-                <button
-                    class="button"
-                    :class="mode === 'login'
-                        ? 'button-primary'
-                        : 'button-secondary'"
-                    @click="changeMode('login')"
-                >
+                <button class="button" :class="mode === 'login'
+                    ? 'button-primary'
+                    : 'button-secondary'" @click="changeMode('login')">
                     Вход
                 </button>
 
-                <button
-                    class="button"
-                    :class="mode === 'register'
-                        ? 'button-primary'
-                        : 'button-secondary'"
-                    @click="changeMode('register')"
-                >
+                <button class="button" :class="mode === 'register'
+                    ? 'button-primary'
+                    : 'button-secondary'" @click="changeMode('register')">
                     Регистрация
                 </button>
 
@@ -181,65 +173,34 @@ onMounted(async () => {
 
             <form @submit.prevent="submitAuth">
 
-                <label
-                    v-if="mode === 'register'"
-                    class="form-field"
-                >
+                <label v-if="mode === 'register'" class="form-field">
                     Ф.И.О.
 
-                    <input
-                        v-model="authForm.full_name"
-                        autocomplete="name"
-                        maxlength="200"
-                        required
-                    >
+                    <input v-model="authForm.full_name" autocomplete="name" maxlength="200" required>
                 </label>
 
                 <label class="form-field">
                     Email
 
-                    <input
-                        v-model="authForm.email"
-                        type="email"
-                        autocomplete="email"
-                        required
-                    >
+                    <input v-model="authForm.email" type="email" autocomplete="email" required>
                 </label>
 
                 <label class="form-field">
                     Пароль
 
-                    <input
-                        v-model="authForm.password"
-                        type="password"
-                        :autocomplete="mode === 'login'
-                            ? 'current-password'
-                            : 'new-password'"
-                        maxlength="128"
-                        required
-                    >
+                    <input v-model="authForm.password" type="password" :autocomplete="mode === 'login'
+                        ? 'current-password'
+                        : 'new-password'" maxlength="128" required>
                 </label>
 
-                <label
-                    v-if="mode === 'register'"
-                    class="form-field"
-                >
+                <label v-if="mode === 'register'" class="form-field">
                     Повторите пароль
 
-                    <input
-                        v-model="authForm.password_confirm"
-                        type="password"
-                        autocomplete="new-password"
-                        maxlength="128"
-                        required
-                    >
+                    <input v-model="authForm.password_confirm" type="password" autocomplete="new-password"
+                        maxlength="128" required>
                 </label>
 
-                <button
-                    class="button button-primary"
-                    type="submit"
-                    :disabled="submitting"
-                >
+                <button class="button button-primary" type="submit" :disabled="submitting">
                     {{ mode === 'login'
                         ? 'Войти'
                         : 'Зарегистрироваться' }}
@@ -257,10 +218,7 @@ onMounted(async () => {
 
                 <strong>{{ customer.email }}</strong>
 
-                <button
-                    class="button button-secondary"
-                    @click="exit"
-                >
+                <button class="button button-secondary" @click="exit">
                     Выйти
                 </button>
 
@@ -315,11 +273,7 @@ onMounted(async () => {
                         У вас пока нет заявок.
                     </p>
 
-                    <details
-                        v-for="order in orders"
-                        :key="order.id"
-                        class="order-history"
-                    >
+                    <details v-for="order in orders" :key="order.id" class="order-history">
 
                         <summary>
                             <strong>{{ order.number }}</strong>
@@ -348,19 +302,11 @@ onMounted(async () => {
 
                             <tbody>
 
-                                <tr
-                                    v-for="item in order.items"
-                                    :key="item.product_id"
-                                >
+                                <tr v-for="item in order.items" :key="item.product_id">
                                     <td>
                                         {{ item.manufacturer }}
 
-                                        <RouterLink
-                                            :to="{
-                                                name: 'product',
-                                                params: { id: item.product_id }
-                                            }"
-                                        >
+                                        <RouterLink :to="productRoute(item)">
                                             {{ item.article }}
                                         </RouterLink>
                                     </td>

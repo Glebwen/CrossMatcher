@@ -1,11 +1,12 @@
 <script setup>
 import { ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import {
     api,
     formatNumber,
-    formatPrice
+    formatPrice,
+    productRoute
 } from './api.js'
 
 import {
@@ -16,6 +17,7 @@ import {
 import ProductCard from './ProductCard.vue'
 
 const route = useRoute()
+const router = useRouter()
 
 const product = ref(null)
 const analogs = ref([])
@@ -155,6 +157,15 @@ async function loadProduct() {
         if (currentRequest !== requestNumber) return
 
         product.value = data
+        const target = productRoute(data)
+
+        if (route.params.slug !== target.params.slug) {
+            router.replace({
+                ...target,
+                query: route.query,
+                hash: route.hash
+            })
+        }
 
     } catch (e) {
 

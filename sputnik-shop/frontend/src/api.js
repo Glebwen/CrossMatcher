@@ -112,3 +112,27 @@ export function matchLabel(status) {
 
     return labels[status] || status || ''
 }
+
+export function productSlug(product) {
+
+    const manufacturer = typeof product.manufacturer === 'string'
+        ? product.manufacturer
+        : product.manufacturer?.code || ''
+
+    return `${manufacturer}-${product.article || ''}`
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '-')
+        .replace(/^-+|-+$/g, '')
+}
+
+
+export function productRoute(product) {
+
+    return {
+        name: 'product',
+        params: {
+            id: String(product.id ?? product.product_id),
+            slug: productSlug(product) || 'bearing'
+        }
+    }
+}

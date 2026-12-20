@@ -2,8 +2,9 @@
 import {
     formatDimensions,
     formatPrice,
-    matchLabel
-} from './api'
+    matchLabel,
+    productRoute
+} from './api.js'
 
 import { addToCart, cartQuantity } from './store.js'
 
@@ -22,14 +23,12 @@ defineProps({
 
 
 <template>
-
     <article class="product-card">
 
         <RouterLink
-            :to="`/products/${product.id}`"
+            :to="productRoute(product)"
             class="product-image"
         >
-
             <img
                 v-if="product.image_url"
                 :src="product.image_url"
@@ -40,9 +39,7 @@ defineProps({
             <span v-else class="image-placeholder">
                 Изображение отсутствует
             </span>
-
         </RouterLink>
-
 
         <div class="product-card-content">
 
@@ -59,11 +56,15 @@ defineProps({
             </span>
 
             <RouterLink
-                :to="`/products/${product.id}`"
+                :to="productRoute(product)"
                 class="product-title"
             >
                 {{ product.article }}
             </RouterLink>
+
+            <span class="product-name">
+                {{ product.name || `Подшипник ${product.article}` }}
+            </span>
 
             <span class="product-type">
                 {{ product.bearing_type?.name || 'Подшипник' }}
@@ -71,6 +72,13 @@ defineProps({
 
             <span class="muted">
                 {{ formatDimensions(product.characteristics) }}
+            </span>
+
+            <span class="product-precision">
+                Класс точности:
+                <strong>
+                    {{ product.characteristics?.precision_class || 'Не указан' }}
+                </strong>
             </span>
 
             <div class="product-card-bottom">
@@ -91,11 +99,12 @@ defineProps({
                 </span>
 
                 <RouterLink
-                    :to="`/products/${product.id}`"
+                    :to="productRoute(product)"
                     class="button button-secondary"
                 >
                     Подробнее
                 </RouterLink>
+
                 <button
                     class="button button-primary"
                     @click.stop="addToCart(product.id)"
@@ -104,12 +113,10 @@ defineProps({
                         ? `В корзине: ${cartQuantity(product.id)}`
                         : 'В корзину' }}
                 </button>
+
                 <slot name="comparison"></slot>
 
             </div>
-
         </div>
-
     </article>
-
 </template>

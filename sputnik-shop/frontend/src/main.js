@@ -25,8 +25,8 @@ const router = createRouter({
             name: 'catalog',
             component: Catalog
         },
-        {
-            path: '/products/:id',
+        { 
+            path: '/products/:id(\\d+)/:slug?',
             name: 'product',
             component: ProductPage
         },

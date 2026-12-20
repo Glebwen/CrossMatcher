@@ -13,10 +13,17 @@ const initialFilters = {
     manufacturer: [],
     type: [],
 
-    d: '',
-    D: '',
-    B: '',
-    H: '',
+    d_min: '',
+    d_max: '',
+
+    D_min: '',
+    D_max: '',
+
+    B_min: '',
+    B_max: '',
+
+    H_min: '',
+    H_max: '',
 
     precision_class: [],
     seal: [],
@@ -40,7 +47,7 @@ const initialFilters = {
     max_price: '',
 
     in_stock: false,
-    sort: 'article'
+    sort: 'availability'
 }
 
 const filters = reactive({ ...initialFilters })
@@ -53,15 +60,16 @@ const filterOptions = ref({})
 const total = ref(0)
 const page = ref(1)
 const pages = ref(1)
+const pageSize = ref(21)
 
 const loading = ref(false)
 const error = ref('')
 
 const dimensions = [
-    ['d', 'Внутренний диаметр'],
-    ['D', 'Наружный диаметр'],
-    ['B', 'Ширина'],
-    ['H', 'Высота']
+    ['d_min', 'd_max', 'Внутренний диаметр'],
+    ['D_min', 'D_max', 'Наружный диаметр'],
+    ['B_min', 'B_max', 'Ширина'],
+    ['H_min', 'H_max', 'Высота']
 ]
 
 const characteristics = [
@@ -159,6 +167,7 @@ async function loadProducts() {
     try {
         const data = await api(`products/?${params.toString()}`)
 
+
         if (currentRequest !== requestNumber) return
 
         products.value = data.items
@@ -169,6 +178,7 @@ async function loadProducts() {
         total.value = data.total
         page.value = data.page
         pages.value = data.pages
+        pageSize.value = data.page_size || 21
 
     } catch (e) {
         if (currentRequest === requestNumber) {
@@ -265,12 +275,36 @@ watch(() => route.query, loadProducts, { immediate: true })
 
                 <h3>Габариты, мм</h3>
 
-                <div class="filter-grid">
-                    <label v-for="[key, label] in dimensions" :key="key" class="form-field">
-                        {{ label }}
+                <div
+                    v-for="[minKey, maxKey, label] in dimensions"
+                    :key="minKey"
+                    class="dimension-filter"
+                >
 
-                        <input v-model="filters[key]" type="number" min="0" step="any">
-                    </label>
+                    <label>{{ label }}</label>
+
+                    <div class="filter-grid">
+
+                        <input
+                            v-model="filters[minKey]"
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="От"
+                            :aria-label="`${label}: от`"
+                        >
+
+                        <input
+                            v-model="filters[maxKey]"
+                            type="number"
+                            min="0"
+                            step="any"
+                            placeholder="До"
+                            :aria-label="`${label}: до`"
+                        >
+
+                    </div>
+
                 </div>
 
                 <!-- Наличие -->
@@ -399,7 +433,7 @@ watch(() => route.query, loadProducts, { immediate: true })
                     </div>
 
                     <span v-if="total > 0 && !loading" class="catalog-range">
-                        Показано {{ (page - 1) * 24 + 1 }}–{{ Math.min(page * 24, total) }}
+                        Показано {{ (page - 1) * pageSize + 1 }}–{{ Math.min(page * pageSize, total) }}
                     </span>
                 </div>
 
@@ -407,6 +441,7 @@ watch(() => route.query, loadProducts, { immediate: true })
                     <span>Сортировка:</span>
 
                     <select v-model="filters.sort" @change="applyFilters">
+                        <option value="availability">По наличию и артикулу</option>
                         <option value="article">По артикулу</option>
                         <option value="price_asc">Сначала дешевле</option>
                         <option value="price_desc">Сначала дороже</option>
