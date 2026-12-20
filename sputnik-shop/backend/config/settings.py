@@ -152,3 +152,81 @@ KNOWLEDGE_API_URL = os.environ["KNOWLEDGE_API_URL"]
 KNOWLEDGE_API_KEY = os.environ["KNOWLEDGE_API_KEY"]
 
 KNOWLEDGE_API_TIMEOUT = 15
+
+LOG_DIR = BASE_DIR / "logs"
+LOG_DIR.mkdir(exist_ok=True)
+
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+
+    "formatters": {
+        "standard": {
+            "format": "{asctime} {levelname} {name}: {message}",
+            "style": "{",
+            "datefmt": "%Y-%m-%d %H:%M:%S",
+        },
+    },
+
+    "handlers": {
+        "application_file": {
+            "class": "logging.handlers.TimedRotatingFileHandler",
+            "filename": LOG_DIR / "application.log",
+            "when": "midnight",
+            "interval": 1,
+            "backupCount": 30,
+            "encoding": "utf-8",
+            "formatter": "standard",
+            "delay": True,
+        },
+
+        "api_file": {
+            "class": "logging.handlers.TimedRotatingFileHandler",
+            "filename": LOG_DIR / "api.log",
+            "when": "midnight",
+            "interval": 1,
+            "backupCount": 30,
+            "encoding": "utf-8",
+            "formatter": "standard",
+            "delay": True,
+        },
+
+        "integration_file": {
+            "class": "logging.handlers.TimedRotatingFileHandler",
+            "filename": LOG_DIR / "integration.log",
+            "when": "midnight",
+            "interval": 1,
+            "backupCount": 30,
+            "encoding": "utf-8",
+            "formatter": "standard",
+            "delay": True,
+        },
+    },
+
+    "loggers": {
+        "django.request": {
+            "handlers": ["application_file"],
+            "level": "ERROR",
+            "propagate": True,
+        },
+
+        "django.security": {
+            "handlers": ["application_file"],
+            "level": "WARNING",
+            "propagate": True,
+        },
+
+        "sputnik.api": {
+            "handlers": ["api_file"],
+            "level": "INFO",
+            "propagate": False,
+        },
+
+        "sputnik.integration": {
+            "handlers": ["integration_file"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
+}

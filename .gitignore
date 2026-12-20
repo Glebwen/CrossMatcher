@@ -36,3 +36,9 @@ dist/
 npm-debug.log*
 
 knowledge_catalog.json
+
+# Application logs
+**/logs/
+
+# Database backups
+/backups/
