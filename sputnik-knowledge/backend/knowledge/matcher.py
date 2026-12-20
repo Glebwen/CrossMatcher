@@ -1,12 +1,12 @@
 from .models import BearingType, PrecisionClass
 
 from .parser import (
+    REFERENCES,
     bearing_queryset,
     bearing_values,
     parse_article,
     register_missing,
 )
-
 
 RADIAL_LOADS = (
     "Cr_kN",
@@ -68,6 +68,51 @@ def difference(field, original, candidate):
         "original": original,
         "candidate": candidate,
     }
+
+def add_reference_labels(results):
+
+    for field, model in REFERENCES.items():
+
+        entries = [
+            item
+            for result in results
+            for group in ("differences", "improved")
+            for item in result[group]
+            if item["field"] == field
+        ]
+
+        if not entries:
+            continue
+
+        ids = {
+            item[key]
+            for item in entries
+            for key in ("original", "candidate")
+            if item[key] is not None
+        }
+
+        references = model.objects.in_bulk(ids)
+
+        for item in entries:
+
+            for key in ("original", "candidate"):
+
+                reference = references.get(item[key])
+
+                if reference is None:
+                    continue
+
+                code = getattr(
+                    reference,
+                    "code",
+                    getattr(reference, "name_en", "")
+                )
+
+                item[f"{key}_label"] = (
+                    f"{code} — {reference.name_ru}"
+                    if code
+                    else reference.name_ru
+                )
 
 
 def find_analogs(original, exclude_id=None):
@@ -330,6 +375,8 @@ def find_analogs(original, exclude_id=None):
             item["designation"],
         )
     )
+    
+    add_reference_labels(results)
 
     return results
 

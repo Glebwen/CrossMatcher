@@ -104,6 +104,7 @@ defineProps({
                         ? `В корзине: ${cartQuantity(product.id)}`
                         : 'В корзину' }}
                 </button>
+                <slot name="comparison"></slot>
 
             </div>
 

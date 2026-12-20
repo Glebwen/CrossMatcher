@@ -392,16 +392,28 @@ watch(() => route.query, loadProducts, { immediate: true })
         <section>
 
             <div class="catalog-toolbar">
-                <span class="catalog-count">
-                    Найдено товаров: {{ total }}
-                </span>
 
-                <select v-model="filters.sort" @change="applyFilters">
-                    <option value="article">По артикулу</option>
-                    <option value="price_asc">Сначала дешевле</option>
-                    <option value="price_desc">Сначала дороже</option>
-                    <option value="stock">По наличию</option>
-                </select>
+                <div class="catalog-results">
+                    <div class="catalog-count">
+                        Найдено: <strong>{{ total.toLocaleString('ru-RU') }}</strong>
+                    </div>
+
+                    <span v-if="total > 0 && !loading" class="catalog-range">
+                        Показано {{ (page - 1) * 24 + 1 }}–{{ Math.min(page * 24, total) }}
+                    </span>
+                </div>
+
+                <label class="catalog-sort">
+                    <span>Сортировка:</span>
+
+                    <select v-model="filters.sort" @change="applyFilters">
+                        <option value="article">По артикулу</option>
+                        <option value="price_asc">Сначала дешевле</option>
+                        <option value="price_desc">Сначала дороже</option>
+                        <option value="stock">По наличию</option>
+                    </select>
+                </label>
+
             </div>
 
             <div v-if="loading" class="empty-state">

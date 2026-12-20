@@ -4,135 +4,200 @@ import { useRoute } from 'vue-router'
 
 import {
     api,
-    formatPrice,
-    formatNumber
-} from './api'
+    formatNumber,
+    formatPrice
+} from './api.js'
 
-import { addToCart, cartQuantity } from './store.js'
+import {
+    addToCart,
+    cartQuantity
+} from './store.js'
 
 import ProductCard from './ProductCard.vue'
-
 
 const route = useRoute()
 
 const product = ref(null)
-const analogs = ref(null)
+const analogs = ref([])
 
-const busy = ref(false)
-const analogBusy = ref(false)
+const loading = ref(false)
+const analogsLoading = ref(false)
 
 const error = ref('')
-const analogError = ref('')
+const analogsError = ref('')
 
-let productRequest = 0
+const characteristics = [
+    ['inner_d', 'Внутренний диаметр, мм'],
+    ['outer_d', 'Наружный диаметр, мм'],
+    ['width', 'Ширина, мм'],
+    ['height', 'Высота, мм'],
 
+    ['precision_class', 'Класс точности'],
+    ['seal', 'Тип уплотнения'],
+    ['cage', 'Тип сепаратора'],
+    ['arrangement', 'Схема установки'],
+    ['preload', 'Преднатяг'],
+    ['rolling_element', 'Материал тел качения'],
+    ['contact_angle_deg', 'Угол контакта, °'],
 
-const fields = [
-    { key: 'inner_d', label: 'Внутренний диаметр d, мм' },
-    { key: 'outer_d', label: 'Наружный диаметр D, мм' },
-    { key: 'width', label: 'Ширина B, мм' },
-    { key: 'height', label: 'Высота H, мм' },
+    ['Cr_kN', 'Динамическая радиальная Cr, кН'],
+    ['C0r_kN', 'Статическая радиальная C0r, кН'],
+    ['Ca_kN', 'Динамическая осевая Ca, кН'],
+    ['C0a_kN', 'Статическая осевая C0a, кН'],
 
-    { key: 'precision_class', label: 'Класс точности' },
-    { key: 'seal', label: 'Тип уплотнения' },
-    { key: 'cage', label: 'Тип сепаратора' },
-    { key: 'arrangement', label: 'Схема установки' },
-    { key: 'preload', label: 'Преднатяг' },
-    { key: 'contact_angle_deg', label: 'Угол контакта, °' },
-    { key: 'rolling_element', label: 'Материал тел качения' },
+    ['speed_grease_rpm', 'Пластичная смазка, об/мин'],
+    ['speed_oil_rpm', 'Масло, об/мин'],
+    ['speed_oil_air_rpm', 'Масло-воздух, об/мин'],
 
-    { key: 'Cr_kN', label: 'Динамическая радиальная Cr, кН' },
-    { key: 'C0r_kN', label: 'Статическая радиальная C0r, кН' },
-    { key: 'Ca_kN', label: 'Динамическая осевая Ca, кН' },
-    { key: 'C0a_kN', label: 'Статическая осевая C0a, кН' },
-
-    { key: 'speed_grease_rpm', label: 'Пластичная смазка, об/мин' },
-    { key: 'speed_oil_rpm', label: 'Масло, об/мин' },
-    { key: 'speed_oil_air_rpm', label: 'Масло-воздух, об/мин' },
-
-    { key: 'mass_kg', label: 'Масса, кг' }
+    ['mass_kg', 'Масса, кг']
 ]
 
+const fieldLabels = {
+    type_id: 'Тип подшипника',
+    d: 'Внутренний диаметр',
+    D: 'Наружный диаметр',
+    B: 'Ширина',
+    H: 'Высота',
 
-function displayValue(value) {
-    if (value === null || value === undefined || value === '') {
+    precision_class_id: 'Класс точности',
+    seal_id: 'Тип уплотнения',
+    cage_id: 'Тип сепаратора',
+    arrangement_id: 'Схема установки',
+    preload_id: 'Преднатяг',
+    rolling_element_material_id: 'Материал тел качения',
+    contact_angle_deg: 'Угол контакта',
+
+    Cr_kN: 'Динамическая радиальная грузоподъёмность',
+    C0r_kN: 'Статическая радиальная грузоподъёмность',
+    Ca_kN: 'Динамическая осевая грузоподъёмность',
+    C0a_kN: 'Статическая осевая грузоподъёмность',
+
+    speed_grease_rpm: 'Скорость при пластичной смазке',
+    speed_oil_rpm: 'Скорость при масляной смазке',
+    speed_oil_air_rpm: 'Скорость при смазке масло-воздух',
+    speed_rpm: 'Предельная частота вращения',
+
+    mass_kg: 'Масса'
+}
+
+const translations = {
+    steel: 'Сталь',
+    ceramic: 'Керамика',
+
+    OPEN: 'Открытый',
+
+    PHENOLIC: 'Текстолитовый',
+    BRASS: 'Латунный',
+    STEEL: 'Стальной',
+    PA: 'Полиамидный'
+}
+
+function characteristicValue(key) {
+
+    const value = product.value?.characteristics?.[key]
+
+    if (value == null || value === '') {
         return '—'
     }
 
-    if (
-        typeof value === 'number'
-        || /^-?\d+(\.\d+)?$/.test(String(value))
-    ) {
+    if (translations[value]) {
+        return translations[value]
+    }
+
+    if (Number.isFinite(Number(value))) {
         return formatNumber(value)
     }
 
     return value
 }
 
+function comparisonValue(item, side) {
+
+    const label = item[`${side}_label`]
+
+    if (label) return label
+
+    const value = item[side]
+
+    if (value == null) return 'Неизвестно'
+
+    if (item.field.endsWith('_id')) {
+        return `ID ${value}`
+    }
+
+    if (Number.isFinite(Number(value))) {
+        return formatNumber(value)
+    }
+
+    return translations[value] || value
+}
+
+let requestNumber = 0
 
 async function loadProduct() {
-    const request = ++productRequest
 
-    busy.value = true
+    const currentRequest = ++requestNumber
+    const id = route.params.id
 
     product.value = null
-    analogs.value = null
+    analogs.value = []
 
     error.value = ''
-    analogError.value = ''
-    analogBusy.value = false
+    analogsError.value = ''
+
+    loading.value = true
+    analogsLoading.value = false
 
     try {
-        const data = await api(
-            `products/${route.params.id}/`
-        )
 
-        if (request === productRequest) {
-            product.value = data
-        }
+        const data = await api(`products/${id}/`)
+
+        if (currentRequest !== requestNumber) return
+
+        product.value = data
 
     } catch (e) {
-        if (request === productRequest) {
+
+        if (currentRequest === requestNumber) {
             error.value = e.message
         }
 
+        return
+
     } finally {
-        if (request === productRequest) {
-            busy.value = false
+
+        if (currentRequest === requestNumber) {
+            loading.value = false
         }
     }
-}
 
+    // Автоматическая загрузка аналогов
 
-async function findAnalogs() {
-    const request = productRequest
+    if (currentRequest !== requestNumber) return
 
-    analogBusy.value = true
-
-    analogError.value = ''
-    analogs.value = null
+    analogsLoading.value = true
 
     try {
-        const data = await api(
-            `products/${product.value.id}/analogs/`
-        )
 
-        if (request === productRequest) {
-            analogs.value = data
-        }
+        const data = await api(`products/${id}/analogs/`)
+
+        if (currentRequest !== requestNumber) return
+
+        analogs.value = data.items || []
 
     } catch (e) {
-        if (request === productRequest) {
-            analogError.value = e.message
+
+        if (currentRequest === requestNumber) {
+            analogsError.value = e.message
         }
 
     } finally {
-        if (request === productRequest) {
-            analogBusy.value = false
+
+        if (currentRequest === requestNumber) {
+            analogsLoading.value = false
         }
     }
 }
-
 
 watch(
     () => route.params.id,
@@ -141,10 +206,9 @@ watch(
 )
 </script>
 
-
 <template>
 
-    <div v-if="busy" class="empty-state">
+    <div v-if="loading" class="empty-state">
         Загрузка товара...
     </div>
 
@@ -156,7 +220,7 @@ watch(
 
         <div class="breadcrumbs">
 
-            <RouterLink to="/catalog">
+            <RouterLink :to="{ name: 'catalog' }">
                 Каталог
             </RouterLink>
 
@@ -164,6 +228,7 @@ watch(
 
         </div>
 
+        <!-- Основная информация -->
 
         <section class="panel product-detail">
 
@@ -172,65 +237,57 @@ watch(
                 <img
                     v-if="product.image_url"
                     :src="product.image_url"
-                    :alt="product.name"
+                    :alt="product.article"
                 >
 
-                <span v-else class="image-placeholder">
-                    Изображение отсутствует
-                </span>
+                <div v-else class="image-placeholder">
+                    Нет изображения
+                </div>
 
             </div>
 
-
             <div class="detail-info">
 
-                <span class="muted">
+                <div class="muted">
                     {{ product.manufacturer.code }}
-                </span>
+                </div>
 
                 <h1>{{ product.article }}</h1>
 
-                <p>{{ product.bearing_type?.name || product.name }}</p>
+                <p>
+                    {{ product.bearing_type?.name || 'Подшипник' }}
+                </p>
 
-                <strong class="detail-price">
+                <div class="detail-price">
                     {{ formatPrice(product.price) }}
-                </strong>
+                </div>
 
-                <span
-                    v-if="product.stock > 0"
-                    class="stock-available"
-                >
-                    В наличии: {{ product.stock }} шт.
-                </span>
-
-                <span v-else class="stock-unavailable">
-                    Нет в наличии
-                </span>
-
-                <button
-                    class="button button-primary"
-                    :disabled="analogBusy"
-                    @click="findAnalogs"
+                <p
+                    :class="product.stock > 0
+                        ? 'stock-available'
+                        : 'stock-unavailable'"
                 >
                     {{
-                        analogBusy
-                            ? 'Поиск аналогов...'
-                            : 'Подобрать аналоги'
+                        product.stock > 0
+                            ? `В наличии: ${product.stock} шт.`
+                            : 'Нет в наличии'
                     }}
-                </button>
+                </p>
+
                 <button
                     class="button button-primary"
                     @click="addToCart(product.id)"
                 >
-                    {{ cartQuantity(product.id)
-                        ? `В корзине: ${cartQuantity(product.id)}`
-                        : 'В корзину' }}
+                    {{
+                        cartQuantity(product.id)
+                            ? `В корзине: ${cartQuantity(product.id)}`
+                            : 'В корзину'
+                    }}
                 </button>
 
             </div>
 
         </section>
-
 
         <!-- Описание -->
 
@@ -241,12 +298,9 @@ watch(
 
             <h2>Описание</h2>
 
-            <p class="product-description">
-                {{ product.description }}
-            </p>
+            <p>{{ product.description }}</p>
 
         </section>
-
 
         <!-- Технические характеристики -->
 
@@ -258,33 +312,13 @@ watch(
 
                 <tbody>
 
-                    <tr>
-                        <td>Производитель</td>
-                        <td>
-                            {{ product.manufacturer.name || product.manufacturer.code }}
-                        </td>
-                    </tr>
-
-                    <tr>
-                        <td>Тип подшипника</td>
-                        <td>{{ product.bearing_type?.name || '—' }}</td>
-                    </tr>
-
                     <tr
-                        v-for="field in fields"
-                        :key="field.key"
+                        v-for="[key, label] in characteristics"
+                        :key="key"
                     >
+                        <td>{{ label }}</td>
 
-                        <td>{{ field.label }}</td>
-
-                        <td>
-                            {{
-                                displayValue(
-                                    product.characteristics[field.key]
-                                )
-                            }}
-                        </td>
-
+                        <td>{{ characteristicValue(key) }}</td>
                     </tr>
 
                 </tbody>
@@ -293,42 +327,175 @@ watch(
 
         </section>
 
+        <!-- Аналоги -->
 
-        <div v-if="analogError" class="error-message page-section">
-            {{ analogError }}
-        </div>
-
-
-        <!-- Результаты подбора -->
-
-        <section
-            v-if="analogs"
-            class="page-section"
-        >
+        <section class="page-section">
 
             <h2>Аналоги в каталоге</h2>
 
-            <p class="muted section-counter">
-                Найдено товаров: {{ analogs.total }}
+            <p v-if="analogsLoading" class="muted">
+                Выполняется подбор аналогов...
             </p>
 
+            <div v-else-if="analogsError" class="error-message">
+                {{ analogsError }}
+            </div>
+
             <div
-                v-if="!analogs.items.length"
+                v-else-if="!analogs.length"
                 class="panel empty-state"
             >
-                В каталоге магазина подходящие аналоги отсутствуют.
+                В каталоге не найдено подходящих аналогов
             </div>
 
-            <div v-else class="products-grid">
+            <template v-else>
 
-                <ProductCard
-                    v-for="item in analogs.items"
-                    :key="item.product.id"
-                    :product="item.product"
-                    :status="item.status"
-                />
+                <p class="muted">
+                    Найдено товаров: {{ analogs.length }}
+                </p>
 
-            </div>
+                <div class="products-grid analogs-grid">
+
+                    <ProductCard
+                        v-for="item in analogs"
+                        :key="item.product.id"
+                        :product="item.product"
+                        :status="item.status"
+                    >
+
+                        <template #comparison>
+
+                            <details class="analog-comparison">
+
+                                <summary>
+                                    Сравнить характеристики
+                                </summary>
+
+                                <!-- Различия -->
+
+                                <div
+                                    v-if="item.differences?.length"
+                                    class="comparison-group comparison-difference"
+                                >
+
+                                    <strong>Различия</strong>
+
+                                    <div
+                                        v-for="diff in item.differences"
+                                        :key="diff.field"
+                                        class="comparison-entry"
+                                    >
+
+                                        <div>
+                                            {{ diff.label || fieldLabels[diff.field] }}
+                                        </div>
+
+                                        <div class="comparison-values">
+
+                                            <span>
+                                                {{ comparisonValue(diff, 'original') }}
+                                            </span>
+
+                                            <span>→</span>
+
+                                            <span>
+                                                {{ comparisonValue(diff, 'candidate') }}
+                                            </span>
+
+                                        </div>
+
+                                    </div>
+
+                                </div>
+
+                                <!-- Улучшенные характеристики -->
+
+                                <div
+                                    v-if="item.improved?.length"
+                                    class="comparison-group comparison-improved"
+                                >
+
+                                    <strong>Улучшения</strong>
+
+                                    <div
+                                        v-for="diff in item.improved"
+                                        :key="diff.field"
+                                        class="comparison-entry"
+                                    >
+
+                                        <div>
+                                            {{ diff.label || fieldLabels[diff.field] }}
+                                        </div>
+
+                                        <div class="comparison-values">
+
+                                            <span>
+                                                {{ comparisonValue(diff, 'original') }}
+                                            </span>
+
+                                            <span>→</span>
+
+                                            <span>
+                                                {{ comparisonValue(diff, 'candidate') }}
+                                            </span>
+
+                                        </div>
+
+                                    </div>
+
+                                </div>
+
+                                <!-- Неизвестные характеристики -->
+
+                                <div
+                                    v-if="item.unknown?.length"
+                                    class="comparison-group comparison-unknown"
+                                >
+
+                                    <strong>Недостаточно данных</strong>
+
+                                    <ul>
+
+                                        <li
+                                            v-for="field in item.unknown"
+                                            :key="field"
+                                        >
+                                            {{ fieldLabels[field] || field }}
+                                        </li>
+
+                                    </ul>
+
+                                </div>
+
+                                <p
+                                    v-if="
+                                        !item.differences?.length
+                                        && !item.improved?.length
+                                        && !item.unknown?.length
+                                    "
+                                    class="comparison-success"
+                                >
+                                    По проверенным характеристикам
+                                    различий не обнаружено.
+                                </p>
+
+                                <p
+                                    v-if="item.status === 'conditional'"
+                                    class="comparison-note"
+                                >
+                                    Необходима дополнительная проверка
+                                    совместимости.
+                                </p>
+
+                            </details>
+
+                        </template>
+
+                    </ProductCard>
+
+                </div>
+
+            </template>
 
         </section>
 
