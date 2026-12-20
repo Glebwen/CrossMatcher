@@ -28,3 +28,9 @@ staticfiles/
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Node.js / Vue
+node_modules/
+dist/
+.vite/
+npm-debug.log*
