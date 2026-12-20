@@ -244,3 +244,152 @@ class KnowledgeTests(TestCase):
         )
 
         self.assertEqual(len(result["options"]), 2)
+
+
+from rest_framework.test import APITestCase
+
+from .models import ApiKey, JournalEntry
+from .authentication import hash_api_key
+
+
+class ApiTests(APITestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+
+        cls.key = "test-api-key"
+
+        cls.api_key = ApiKey.objects.create(
+            owner="Test client",
+            key_hash=hash_api_key(cls.key),
+        )
+
+        cls.manufacturer = Manufacturer.objects.create(
+            code="TEST"
+        )
+
+        cls.kind = BearingType.objects.create(
+            code="ACBB",
+            name_ru="Радиально-упорный",
+        )
+
+        cls.dimension = StandardDimension.objects.create(
+            type=cls.kind,
+            base_number="7014",
+            series="70",
+            inner_d=70,
+            outer_d=110,
+            width=20,
+        )
+
+        cls.bearing = Bearing.objects.create(
+            manufacturer=cls.manufacturer,
+            dimension=cls.dimension,
+            designation="7014",
+        )
+
+    def setUp(self):
+
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {self.key}"
+        )
+
+    def test_unauthorized(self):
+
+        self.client.credentials()
+
+        response = self.client.get(
+            "/api/v1/references/"
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_disabled_key(self):
+
+        self.api_key.is_active = False
+        self.api_key.save()
+
+        response = self.client.get(
+            "/api/v1/bearings/"
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_bearing_detail(self):
+
+        response = self.client.get(
+            f"/api/v1/bearings/{self.bearing.pk}/"
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.data["designation"],
+            "7014",
+        )
+
+    def test_manual_match(self):
+
+        response = self.client.post(
+            "/api/v1/match/",
+            {
+                "characteristics": {
+                    "type_id": self.kind.pk,
+                    "d": 70,
+                    "D": 110,
+                    "B": 20,
+                }
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.data["count"],
+            1,
+        )
+
+    def test_missing_article(self):
+
+        response = self.client.post(
+            "/api/v1/match/",
+            {"article": "UNKNOWNXYZ"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            response.data["status"],
+            "insufficient_data",
+        )
+
+        self.assertTrue(
+            MissingArticle.objects.filter(
+                article="UNKNOWNXYZ"
+            ).exists()
+        )
+
+    def test_invalid_request(self):
+
+        response = self.client.post(
+            "/api/v1/match/",
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_api_journal(self):
+
+        self.client.get(
+            "/api/v1/references/"
+        )
+
+        self.assertTrue(
+            JournalEntry.objects.filter(
+                api_key=self.api_key,
+                action="api_get",
+            ).exists()
+        )
