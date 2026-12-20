@@ -796,3 +796,77 @@ p {
     font-size: 14px;
     color: var(--muted);
 }
+
+/* Дополнительные настройки правила */
+
+.advanced-settings {
+    margin-top: 22px;
+    margin-bottom: 22px;
+
+    padding: 16px 0;
+
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+}
+
+.advanced-settings summary {
+    cursor: pointer;
+
+    font-size: 14px;
+    font-weight: 600;
+
+    color: #46586b;
+}
+
+.advanced-settings[open] summary {
+    margin-bottom: 22px;
+}
+
+/* Флажки */
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+
+    gap: 10px;
+
+    min-height: 44px;
+}
+
+.form-field .checkbox-label input {
+    width: 16px;
+    height: 16px;
+    min-height: 16px;
+
+    margin: 0;
+    padding: 0;
+
+    accent-color: var(--primary);
+}
+
+.inactive-row td {
+    color: #89939e;
+}
+
+.inactive-row {
+    background: #f7f8fa;
+}
+
+.active-column {
+    width: 90px;
+    text-align: center !important;
+}
+
+.rule-checkbox {
+    width: 18px;
+    height: 18px;
+
+    margin: 0;
+
+    accent-color: var(--primary);
+    cursor: pointer;
+}
+
+.rule-checkbox:disabled {
+    cursor: default;
+}

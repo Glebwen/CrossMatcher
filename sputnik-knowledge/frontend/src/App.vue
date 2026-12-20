@@ -4,6 +4,7 @@ import { api } from './api'
 import References from './References.vue'
 import Dimensions from './Dimensions.vue'
 import Bearings from './Bearings.vue'
+import Rules from './Rules.vue'
 
 
 const user = ref(null)
@@ -21,7 +22,7 @@ const sections = [
     { title: 'Главная', ready: true },
     { title: 'Подшипники', ready: true },
     { title: 'Типоразмеры', ready: true },
-    { title: 'Правила парсинга', ready: false },
+    { title: 'Правила парсинга', ready: true },
     { title: 'Справочники', ready: true },
     { title: 'Отсутствующие артикулы', ready: false },
     { title: 'Проверка подбора', ready: false },
@@ -288,6 +289,9 @@ onMounted(checkSession)
                 />
                 <Bearings
                     v-else-if="currentSection === 'Подшипники'"
+                />
+                <Rules
+                    v-else-if="currentSection === 'Правила парсинга'"
                 />
 
             </main>

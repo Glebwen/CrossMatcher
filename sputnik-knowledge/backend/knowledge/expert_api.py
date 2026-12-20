@@ -35,6 +35,7 @@ from django.db.models import Q
 
 from .models import normalized_expression
 
+from decimal import InvalidOperation
 
 def user_data(user):
     if not user.is_authenticated:
@@ -327,7 +328,7 @@ def references_view(request):
     ], safe=False)
 
 
-@require_http_methods(["GET", "POST", "PUT", "DELETE"])
+@require_http_methods(["GET", "POST", "PUT", "PATCH", "DELETE"])
 @csrf_protect
 @never_cache
 def reference_view(request, resource, pk=None):
@@ -375,7 +376,7 @@ def reference_view(request, resource, pk=None):
             "error": "Некорректный адрес"
         }, status=405)
 
-    if request.method in ("PUT", "DELETE") and pk is None:
+    if request.method in ("PUT", "PATCH", "DELETE") and pk is None:
         return JsonResponse({
             "error": "Не указан идентификатор записи"
         }, status=405)
@@ -1152,6 +1153,462 @@ def bearings_view(request, pk=None):
     except ProtectedError:
         return JsonResponse({
             "error": "Подшипник используется другими объектами"
+        }, status=409)
+
+    except IntegrityError:
+        return JsonResponse({
+            "error": "Нарушено ограничение целостности данных"
+        }, status=409)
+
+RULE_TARGETS = {
+    "precision_class_id": {
+        "label": "Класс точности",
+        "model": PrecisionClass,
+        "key": "code",
+    },
+
+    "seal_id": {
+        "label": "Тип уплотнения",
+        "model": SealType,
+        "key": "code",
+    },
+
+    "cage_id": {
+        "label": "Тип сепаратора",
+        "model": CageType,
+        "key": "code",
+    },
+
+    "arrangement_id": {
+        "label": "Схема установки",
+        "model": Arrangement,
+        "key": "code",
+    },
+
+    "preload_id": {
+        "label": "Преднатяг",
+        "model": PreloadClass,
+        "key": "code",
+    },
+
+    "rolling_element_material_id": {
+        "label": "Материал тел качения",
+        "model": RollingElementMaterial,
+        "key": "name_en",
+    },
+
+    "contact_angle_deg": {
+        "label": "Угол контакта",
+        "model": None,
+    },
+}
+
+
+RULE_FIELDS = (
+    "manufacturer",
+    "code",
+    "position",
+    "target_column",
+    "target_value",
+    "meaning_ru",
+    "is_active",
+)
+
+
+POSITION_LABELS = {
+    "any": "Любая сторона обозначения",
+    "prefix": "Префикс",
+    "suffix": "Суффикс",
+}
+
+
+def normalize_angle(value):
+    try:
+        angle = Decimal(str(value))
+
+        if not angle.is_finite():
+            return None
+
+        if angle < 0 or angle > 90:
+            return None
+
+        rounded = angle.quantize(Decimal("0.01"))
+
+        if angle != rounded:
+            return None
+
+        if rounded == 0:
+            return "0"
+
+        return format(rounded.normalize(), "f")
+
+    except (ValueError, InvalidOperation, TypeError):
+        return None
+
+
+def rule_angle_options():
+    angles = set()
+
+    bearing_values = Bearing.objects.exclude(
+        contact_angle_deg__isnull=True
+    ).values_list(
+        "contact_angle_deg",
+        flat=True,
+    ).distinct()
+
+    rule_values = DesignationCode.objects.filter(
+        target_column="contact_angle_deg"
+    ).values_list(
+        "target_value",
+        flat=True,
+    ).distinct()
+
+    for values in (bearing_values, rule_values):
+        for value in values:
+            normalized = normalize_angle(value)
+
+            if normalized is not None:
+                angles.add(normalized)
+
+    return [
+        {
+            "value": value,
+            "meaning_ru": f"{value}°",
+        }
+        for value in sorted(angles, key=Decimal)
+    ]
+
+
+def rule_options():
+    targets = []
+
+    for key, config in RULE_TARGETS.items():
+        model = config["model"]
+
+        if model is None:
+            values = rule_angle_options()
+
+        else:
+            key_field = config["key"]
+
+            values = []
+
+            for instance in model.objects.order_by(key_field):
+                value = getattr(instance, key_field)
+
+                values.append({
+                    "value": value,
+                    "meaning_ru": instance.name_ru or value,
+                })
+
+        targets.append({
+            "key": key,
+            "label": config["label"],
+            "values": values,
+        })
+
+    positions = [
+        {
+            "value": value,
+            "label": POSITION_LABELS.get(value, str(label)),
+        }
+        for value, label in DesignationCode._meta.get_field(
+            "position"
+        ).flatchoices
+    ]
+
+    return {
+        "targets": targets,
+
+        "positions": positions,
+
+        "manufacturers": list(
+            Manufacturer.objects.order_by("code").values(
+                "id",
+                "code",
+                "name",
+            )
+        ),
+    }
+
+
+def expert_rule_data(instance):
+    target = RULE_TARGETS.get(
+        instance.target_column,
+        {},
+    )
+
+    return {
+        "id": instance.pk,
+
+        "manufacturer": instance.manufacturer_id,
+        "manufacturer_code": instance.manufacturer.code,
+
+        "code": instance.code,
+        "position": instance.position,
+
+        "target_column": instance.target_column,
+
+        "target_label": target.get(
+            "label",
+            instance.target_column,
+        ),
+
+        "target_value": instance.target_value,
+        "meaning_ru": instance.meaning_ru,
+        "is_active": instance.is_active,
+    }   
+
+@require_http_methods(["GET", "POST", "PUT", "PATCH", "DELETE"])
+@csrf_protect
+@never_cache
+def rules_view(request, pk=None):
+    if not request.user.is_authenticated:
+        return JsonResponse({
+            "error": "Требуется авторизация"
+        }, status=401)
+
+    # Получение правил
+
+    if request.method == "GET":
+        queryset = DesignationCode.objects.select_related(
+            "manufacturer"
+        ).order_by(
+            "manufacturer__code",
+            "code",
+            "target_column",
+            "pk",
+        )
+
+        if pk is not None:
+            instance = queryset.filter(pk=pk).first()
+
+            if instance is None:
+                return JsonResponse({
+                    "error": "Правило не найдено"
+                }, status=404)
+
+            return JsonResponse(
+                expert_rule_data(instance)
+            )
+
+        return JsonResponse({
+            "items": [
+                expert_rule_data(instance)
+                for instance in queryset
+            ],
+
+            "options": rule_options(),
+        })
+
+    # Проверка адреса запроса
+
+    if request.method == "POST" and pk is not None:
+        return JsonResponse({
+            "error": "Некорректный адрес"
+        }, status=405)
+
+    if request.method in ("PUT", "DELETE") and pk is None:
+        return JsonResponse({
+            "error": "Не указан идентификатор правила"
+        }, status=405)
+
+    try:
+        with transaction.atomic():
+            instance = None
+
+            if pk is not None:
+                instance = DesignationCode.objects.select_for_update().filter(
+                    pk=pk
+                ).first()
+
+                if instance is None:
+                    return JsonResponse({
+                        "error": "Правило не найдено"
+                    }, status=404)
+
+            # Удаление
+
+            if request.method == "DELETE":
+                old_data = expert_rule_data(instance)
+
+                instance.delete()
+
+                write_journal(
+                    request,
+                    "delete",
+                    "designation_code",
+                    pk,
+                    {"before": old_data},
+                )
+
+                return JsonResponse({"success": True})
+
+            # Добавление и редактирование
+
+            try:
+                data = json.loads(request.body)
+            except (ValueError, UnicodeDecodeError):
+                return JsonResponse({
+                    "error": "Некорректные данные"
+                }, status=400)
+
+            if not isinstance(data, dict):
+                return JsonResponse({
+                    "error": "Некорректные данные"
+                }, status=400)
+
+            data = dict(data)
+
+            # Быстрое изменение активности правила
+
+            if request.method == "PATCH":
+                if not isinstance(data.get("is_active"), bool):
+                    return JsonResponse({
+                        "error": "Некорректное состояние правила"
+                    }, status=400)
+
+                old_data = expert_rule_data(instance)
+
+                instance.is_active = data["is_active"]
+                instance.save(update_fields=["is_active"])
+
+                new_data = expert_rule_data(instance)
+
+                write_journal(
+                    request,
+                    "update",
+                    "designation_code",
+                    instance.pk,
+                    {
+                        "before": old_data,
+                        "after": new_data,
+                    },
+                )
+
+                return JsonResponse(new_data)
+
+            code = data.get("code", "")
+
+            if not isinstance(code, str):
+                return JsonResponse({
+                    "error": "Некорректный код"
+                }, status=400)
+
+            data["code"] = "".join(
+                code.upper().split()
+            )
+
+            target_column = data.get("target_column")
+            target_value = data.get("target_value")
+
+            if (
+                not isinstance(target_column, str)
+                or target_column not in RULE_TARGETS
+            ):
+                return JsonResponse({
+                    "error": "Выберите допустимую характеристику"
+                }, status=400)
+
+            if not isinstance(target_value, str):
+                return JsonResponse({
+                    "error": "Выберите значение характеристики"
+                }, status=400)
+
+            config = RULE_TARGETS[target_column]
+
+            if target_column == "contact_angle_deg":
+                normalized = normalize_angle(target_value)
+
+                if normalized is None:
+                    return JsonResponse({
+                        "error": "Угол контакта должен быть от 0 до 90°"
+                    }, status=400)
+
+                data["target_value"] = normalized
+
+            else:
+                model = config["model"]
+                key = config["key"]
+
+                if not model.objects.filter(
+                    **{key: target_value}
+                ).exists():
+                    return JsonResponse({
+                        "error": "Выбранное значение отсутствует в справочнике"
+                    }, status=400)
+
+            old_data = (
+                expert_rule_data(instance)
+                if instance is not None
+                else None
+            )
+
+            Form = modelform_factory(
+                DesignationCode,
+                fields=RULE_FIELDS,
+            )
+
+            form = Form(
+                data=data,
+                instance=instance,
+            )
+
+            if form.is_valid():
+                cleaned = form.cleaned_data
+
+                duplicates = DesignationCode.objects.filter(
+                    manufacturer=cleaned["manufacturer"],
+                    position=cleaned["position"],
+                    target_column=cleaned["target_column"],
+                ).annotate(
+                    normalized_code=normalized_expression("code")
+                ).filter(
+                    normalized_code=cleaned["code"]
+                )
+
+                if pk is not None:
+                    duplicates = duplicates.exclude(pk=pk)
+
+                if duplicates.exists():
+                    form.add_error(
+                        "code",
+                        "Для этого кода уже существует правило данной характеристики",
+                    )
+
+            if form.errors:
+                return JsonResponse({
+                    "error": "Проверьте введённые данные",
+
+                    "fields": {
+                        name: list(errors)
+                        for name, errors in form.errors.items()
+                    },
+                }, status=400)
+
+            saved = form.save()
+
+            new_data = expert_rule_data(saved)
+
+            write_journal(
+                request,
+                "create" if old_data is None else "update",
+                "designation_code",
+                saved.pk,
+                {
+                    "before": old_data,
+                    "after": new_data,
+                },
+            )
+
+            return JsonResponse(
+                new_data,
+                status=201 if old_data is None else 200,
+            )
+
+    except ProtectedError:
+        return JsonResponse({
+            "error": "Правило используется другими объектами"
         }, status=409)
 
     except IntegrityError:
