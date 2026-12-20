@@ -4,7 +4,20 @@ from django.contrib.auth.models import (
     BaseUserManager,
     PermissionsMixin,
 )
+from django.db.models.functions import Upper
 
+
+def normalized_expression(field):
+    return Upper(
+        models.Func(
+            models.F(field),
+            models.Value(r"\s+"),
+            models.Value(""),
+            models.Value("g"),
+            function="REGEXP_REPLACE",
+            output_field=models.CharField(),
+        )
+    )
 
 class Manufacturer(models.Model):
     code = models.CharField(max_length=20, unique=True)
@@ -133,6 +146,12 @@ class StandardDimension(models.Model):
 
         indexes = [
             models.Index(fields=["base_number"]),
+
+            models.Index(
+                normalized_expression("base_number"),
+                name="idx_base_number_norm",
+            ),
+
             models.Index(
                 fields=["type", "inner_d", "outer_d", "width", "height"],
                 name="idx_dimension_geometry",
@@ -241,6 +260,11 @@ class Bearing(models.Model):
 
         indexes = [
             models.Index(fields=["designation"]),
+
+            models.Index(
+                normalized_expression("designation"),
+                name="idx_designation_norm",
+            ),
         ]
 
     def __str__(self):
